@@ -45,7 +45,8 @@ export async function applyPaymentSnapshot(client, paymentId, snapshot) {
   const paid=Number(payload.total_paid_amount??payload.transactions?.payments?.[0]?.paid_amount??0);
   if(approved&&Math.round(paid*100)>=Math.round(Number(order.total)*100)&&['Novo','Aguardando Pagamento','Pago','Confirmado'].includes(order.status)){
     if(['Novo','Aguardando Pagamento'].includes(order.status))await transitionOrderStatus(client,{orderId:order.id,nextStatus:'Pago',external:true});
-    await transitionOrderStatus(client,{orderId:order.id,nextStatus:'Em Produção',external:true});
+    // A confirmação do Pix muda apenas o estado financeiro. O aceite
+    // operacional continua sendo uma decisão explícita da equipe.
   }
   if(!isTest&&approved&&fee!==null&&fee!==undefined){
     await client.query(`INSERT INTO financial_entries(id,entry_date,description,category,entry_type,amount,reference_type,reference_id,effect_key)

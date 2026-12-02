@@ -13,6 +13,8 @@ const ProducaoModule = {
   _search: '',
   _paused: false,
   _highDemand: false,
+  _view: 'kanban',
+  _routes: { routes: [], pending: [] },
 
   async init() {
     this._serverMode = API.isServerMode();
@@ -43,6 +45,8 @@ const ProducaoModule = {
       status: order.status,
       formaPagamento:order.paymentMethod,
       fulfillmentType:order.fulfillmentType,
+      customerPhone: order.customerPhone || '',
+      deliveryAddress: order.deliveryAddress || {},
       itens: (order.items || []).map(item => ({
         qty: Number(item.quantity),
         nome: item.name,
@@ -63,6 +67,7 @@ const ProducaoModule = {
   _render() {
     const board = document.getElementById('producao-board');
     if (!board) return;
+    if (this._view === 'routing') { this._renderRouting(board); return; }
 
     const pedidos    = this._pedidos().filter(p => !this._search || `${p.numeroPedido} ${p.clienteNome || ''}`.toLowerCase().includes(this._search.toLowerCase()));
     const pendentes  = pedidos.filter(p => ['Novo', 'Aguardando Pagamento', 'Pago'].includes(p.status));
@@ -73,7 +78,7 @@ const ProducaoModule = {
 
     board.innerHTML = `
       <div class="production-toolbar">
-        <div class="production-tabs"><button class="production-tab is-active">Kanban</button><button class="production-tab">Roteirização</button></div>
+        <div class="production-tabs"><button class="production-tab is-active" data-production-view="kanban">Kanban</button><button class="production-tab" data-production-view="routing">Roteirização</button></div>
         <input class="form-input production-search" id="production-search" placeholder="Buscar (nome, telefone, pedido)" value="${Utils.escapeHtml(this._search)}">
         <button class="btn btn-ghost" id="production-pause">${this._paused ? '▶ Retomar loja' : 'Ⅱ Pausar loja'}</button>
         <button class="btn btn-ghost" id="production-demand">♨ ${this._highDemand ? 'Remover alta demanda' : 'Informar alta demanda'}</button>
@@ -89,6 +94,48 @@ const ProducaoModule = {
 
     this._bindCardActions();
     this._bindToolbar();
+  },
+
+  async _renderRouting(board) {
+    board.innerHTML = '<div class="empty-state"><p>Carregando rotas…</p></div>';
+    if (this._serverMode) {
+      try { this._routes = await API.getServerDeliveryRoutes(); }
+      catch { board.innerHTML = '<div class="empty-state"><p>Não foi possível carregar a roteirização.</p></div>'; return; }
+    }
+    const data = this._routes || { routes: [], pending: [] };
+    board.innerHTML = `
+      <div class="production-toolbar">
+        <div class="production-tabs"><button class="production-tab" data-production-view="kanban">Kanban</button><button class="production-tab is-active" data-production-view="routing">Roteirização</button></div>
+        <button class="btn btn-ghost" id="delivery-generate">↻ Recalcular rotas</button>
+      </div>
+      <section class="routing-scan-card">
+        <div><strong>Expedição</strong><p>Leia o EAN da comanda grampeada na sacola. O pedido precisa estar em <b>Pronto</b>.</p></div>
+        <form id="delivery-scan-form" class="routing-scan-form"><input class="form-input" id="delivery-barcode" autocomplete="off" inputmode="numeric" placeholder="Aponte o leitor ou digite PB-000123" aria-label="Código da comanda"><button class="btn btn-primary" type="submit">Adicionar à rota</button></form>
+      </section>
+      ${data.pending?.length ? `<section class="routing-pending"><strong>Aguardando motoboy disponível (${data.pending.length})</strong><div class="routing-pending-list">${data.pending.map(stop => `<span>#${stop.orderNumber} · ${Utils.escapeHtml(stop.areaLabel || 'Área')}</span>`).join('')}</div></section>` : ''}
+      <div class="routing-grid">${data.routes?.length ? data.routes.map(route => this._renderRoute(route)).join('') : '<div class="operation-empty">Nenhuma rota gerada. Escaneie uma comanda de entrega pronta.</div>'}</div>`;
+    this._bindRoutingActions();
+  },
+
+  _renderRoute(route) {
+    const stops = route.stops || [];
+    const action = route.status === 'rascunho' ? `<button class="btn btn-primary btn-sm" data-route-action="confirm" data-route-id="${route.id}">Confirmar rota</button>` : route.status === 'confirmada' ? `<button class="btn btn-primary btn-sm" data-route-action="start" data-route-id="${route.id}">Iniciar rota</button>` : '';
+    return `<article class="route-card"><div class="route-card__head"><div><strong>Rota #${route.routeNumber}</strong><span>${route.driver ? Utils.escapeHtml(route.driver.name) : 'Sem motoboy'}</span></div><span class="badge badge-gold">${Utils.escapeHtml(route.status)}</span></div><p class="route-card__areas">${(route.areaKeys || []).map(area => Utils.escapeHtml(area)).join(' · ')}</p><ol class="route-card__stops">${stops.map(stop => `<li><b>#${stop.orderNumber}</b> ${Utils.escapeHtml(stop.clientName || 'Cliente')}<small>${Utils.escapeHtml(stop.areaLabel || '')}</small></li>`).join('')}</ol><div class="operation-actions">${action}${route.driver?.phone ? `<span class="route-card__phone">${Utils.escapeHtml(route.driver.phone)}</span>` : ''}</div></article>`;
+  },
+
+  _bindRoutingActions() {
+    document.querySelectorAll('[data-production-view]').forEach(button => button.addEventListener('click', async () => {
+      this._view = button.dataset.productionView; this._render();
+    }));
+    document.getElementById('delivery-scan-form')?.addEventListener('submit', async event => {
+      event.preventDefault(); const input = document.getElementById('delivery-barcode'); const barcode = input?.value?.trim(); if (!barcode) return;
+      try { this._routes = await API.scanServerDeliveryBarcode(barcode); input.value = ''; UI.toast('Pedido adicionado à roteirização.', 'success'); this._render(); }
+      catch (error) { const message = error.code === 'order_not_ready' ? `Pedido ainda não está pronto (${error.details?.status || 'status atual'}).` : error.code === 'order_is_pickup' ? 'Este pedido é para retirada, não para entrega.' : error.code === 'order_not_found' ? 'Pedido não encontrado.' : 'Não foi possível ler esta comanda.'; UI.toast(message, 'danger'); input.select(); }
+    });
+    document.getElementById('delivery-generate')?.addEventListener('click', async () => { try { this._routes = await API.generateServerDeliveryRoutes(); this._render(); UI.toast('Rotas recalculadas por área.', 'success'); } catch { UI.toast('Não foi possível recalcular as rotas.', 'danger'); } });
+    document.querySelectorAll('[data-route-action="confirm"]').forEach(button => button.addEventListener('click', async () => { try { await API.updateServerDeliveryRouteStatus(button.dataset.routeId, 'confirmada'); this._routes = await API.getServerDeliveryRoutes(); this._render(); UI.toast('Rota confirmada.', 'success'); } catch { UI.toast('Não foi possível confirmar a rota.', 'danger'); } }));
+    document.querySelectorAll('[data-route-action="start"]').forEach(button => button.addEventListener('click', async () => { try { await API.updateServerDeliveryRouteStatus(button.dataset.routeId, 'em_rota'); this._routes = await API.getServerDeliveryRoutes(); this._render(); UI.toast('Rota iniciada; pedidos marcados como saiu para entrega.', 'success'); } catch { UI.toast('Não foi possível iniciar a rota.', 'danger'); } }));
+    document.getElementById('delivery-barcode')?.focus();
   },
 
   _renderCol(titulo, pedidos, slug) {
@@ -110,6 +157,7 @@ const ProducaoModule = {
     const elapsed    = this._elapsed(p.dataCriacao);
     const resumo     = p.itens.map(i => `${i.qty}× ${i.nome}`).join(', ');
     const next       = nextStatus(p.status,p);
+    const nextLabel  = next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status) ? 'Aceitar e imprimir' : `→ ${next || ''}`;
 
     return `
       <div class="kanban-card" data-id="${p.id}">
@@ -122,7 +170,7 @@ const ProducaoModule = {
         <div class="kanban-card__footer">
           <span class="kanban-card__total">${Utils.currency(p.total)}</span>
           ${this._canWrite && next
-            ? `<button type="button" class="btn btn-sm btn-primary" data-action="avancar" data-id="${p.id}">→ ${Utils.escapeHtml(next)}</button>`
+            ? `<button type="button" class="btn btn-sm btn-primary" data-action="avancar" data-id="${p.id}">${Utils.escapeHtml(nextLabel)}</button>`
             : `<span class="kanban-card__done">✓ Concluído</span>`}
         </div>
       </div>`;
@@ -150,6 +198,7 @@ const ProducaoModule = {
   },
 
   _bindToolbar() {
+    document.querySelectorAll('[data-production-view]').forEach(button => button.addEventListener('click', () => { this._view = button.dataset.productionView; this._render(); }));
     const search=document.getElementById('production-search');
     if(search) search.addEventListener('input',()=>{this._search=search.value;this._render();});
     document.getElementById('production-pause')?.addEventListener('click',async()=>{
@@ -174,15 +223,18 @@ const ProducaoModule = {
 
     const novo = nextStatus(pedido.status,pedido);
     if (!novo) return;
+    const printWindow = novo === 'Em Produção' && typeof OrderPrinter !== 'undefined' ? OrderPrinter.prepare() : null;
 
     if (this._serverMode) {
       try {
         const updated = await API.updateServerOrderStatus(pedidoId, novo);
         const idx = this._orders.findIndex(order => order.id === pedidoId);
         if (idx >= 0) this._orders[idx] = this._mapServerOrder(updated);
+        if (updated.printTicket && typeof OrderPrinter !== 'undefined') OrderPrinter.print(updated.printTicket, printWindow);
         UI.toast(`#${pedido.numeroPedido} → ${novo}`, 'success');
         this._render();
       } catch (error) {
+        printWindow?.close?.();
         UI.toast(error.code === 'insufficient_stock' ? 'Estoque insuficiente para concluir o pedido.' : 'Não foi possível avançar o pedido.', 'danger');
       }
       return;

@@ -123,7 +123,32 @@ const API = {
   },
 
   async updateServerOrderStatus(id, status) {
-    return (await this._request(`/orders/${encodeURIComponent(id)}/status`, {
+    const result = await this._request(`/orders/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH', body: JSON.stringify({ status }),
+    });
+    return { ...result.data, printTicket: result.printTicket || null };
+  },
+
+  async printServerOrderTicket(id) {
+    return (await this._request(`/orders/${encodeURIComponent(id)}/print-ticket`, { method: 'POST' })).data;
+  },
+
+  async getServerDeliveryRoutes() {
+    return (await this._request('/delivery/routes')).data;
+  },
+
+  async scanServerDeliveryBarcode(barcode) {
+    return (await this._request('/delivery/routes/scan', {
+      method: 'POST', body: JSON.stringify({ barcode }),
+    })).data;
+  },
+
+  async generateServerDeliveryRoutes() {
+    return (await this._request('/delivery/routes/generate', { method: 'POST' })).data;
+  },
+
+  async updateServerDeliveryRouteStatus(id, status) {
+    return (await this._request(`/delivery/routes/${encodeURIComponent(id)}/status`, {
       method: 'PATCH', body: JSON.stringify({ status }),
     })).data;
   },

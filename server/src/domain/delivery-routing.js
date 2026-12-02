@@ -1,0 +1,58 @@
+const clean = value => String(value || '').trim();
+
+export function normalizeArea(address = {}) {
+  const district = clean(address.district);
+  const city = clean(address.city);
+  const postalCode = clean(address.postalCode || address.postal_code).replace(/\D/g, '');
+  const label = district || city || (postalCode ? `CEP ${postalCode.slice(0, 5)}` : 'Área não informada');
+  const key = label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'area-nao-informada';
+  return { key, label, postalCode };
+}
+
+function stopOrder(a, b) {
+  return `${a.postalCode || ''}|${a.street || ''}|${a.number || ''}`
+    .localeCompare(`${b.postalCode || ''}|${b.street || ''}|${b.number || ''}`, 'pt-BR', { numeric: true });
+}
+
+/**
+ * Allocates whole areas to drivers before distributing a second area to any
+ * driver. This keeps two drivers from being sent to the same neighborhood as
+ * long as the number of areas does not exceed the available drivers.
+ */
+export function allocateDeliveryRoutes({ orders = [], drivers = [] } = {}) {
+  const availableDrivers = drivers.filter(driver => driver.active !== false && driver.available !== false);
+  const groups = new Map();
+  for (const order of orders) {
+    const area = normalizeArea(order.deliveryAddress || order.delivery_address || {});
+    const stop = { ...order, ...area };
+    if (!groups.has(area.key)) groups.set(area.key, { ...area, orders: [] });
+    groups.get(area.key).orders.push(stop);
+  }
+
+  const areas = [...groups.values()].sort((a, b) => b.orders.length - a.orders.length || a.label.localeCompare(b.label, 'pt-BR'));
+  const buckets = availableDrivers.map(driver => ({ driver, orders: [], areas: [] }));
+  for (const area of areas) {
+    if (!buckets.length) break;
+    const bucket = buckets.slice().sort((a, b) => a.orders.length - b.orders.length || a.areas.length - b.areas.length)[0];
+    bucket.areas.push(area);
+    bucket.orders.push(...area.orders);
+  }
+
+  const routes = buckets.filter(bucket => bucket.orders.length).map((bucket, index) => ({
+    routeIndex: index + 1,
+    driver: bucket.driver,
+    areaKeys: bucket.areas.map(area => area.key),
+    areaLabels: bucket.areas.map(area => area.label),
+    stops: bucket.orders.sort(stopOrder).map((order, sequence) => ({ ...order, sequence: sequence + 1 })),
+  }));
+  const assigned = new Set(routes.flatMap(route => route.stops.map(stop => stop.orderId || stop.id)));
+  return {
+    routes,
+    unassigned: orders.filter(order => !assigned.has(order.orderId || order.id)),
+  };
+}
