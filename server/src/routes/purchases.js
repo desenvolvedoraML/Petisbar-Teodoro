@@ -315,7 +315,7 @@ export default async function purchasesRoutes(app) {
       await client.query(`
         UPDATE purchases
         SET supplier_id=$2, supplier_name=$3, total=$4, notes=$5, purchased_at=$6,
-            invoice_number=$7, payment_method=$8, updated_at=now()
+            invoice_number=$7, payment_method=$8
         WHERE id=$1
       `, [id.data, data.fornecedorId || null, data.fornecedorNome, total, data.observacoes,
         data.dataCompra || null, data.notaFiscal, data.formaPagamento]);
