@@ -757,12 +757,15 @@ const ComprasModule = {
     const imageBase64 = String(dataUrl).split(',')[1] || '';
     onProgress?.(25);
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    // O servidor do Petisbar aguarda até 30 s pelo Google Vision. O cliente
+    // não pode abortar em 12 s, pois isso sempre força o OCR local antes de
+    // a resposta da nuvem chegar em celulares/conexões mais lentas.
+    const timeout = setTimeout(() => controller.abort(), 40000);
     let response;
     try {
       response = await fetch('../api/v1/purchases/ocr', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ imageBase64 }), signal: controller.signal });
     } catch (error) {
-      if (error?.name === 'AbortError') throw new Error('OCR do servidor demorou mais de 12 segundos');
+      if (error?.name === 'AbortError') throw new Error('OCR do servidor demorou mais de 40 segundos');
       throw error;
     } finally {
       clearTimeout(timeout);
