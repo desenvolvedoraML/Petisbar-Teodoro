@@ -695,8 +695,8 @@ const ComprasModule = {
           <div class="form-group" style="flex:2">
             <label class="form-label">Fornecedor</label>
             <select class="form-input" id="cmp-edit-forn">
-              <option value="" ${!compra.fornecedorId ? 'selected' : ''}>${Utils.escapeHtml(compra.fornecedorNome || 'Fornecedor a confirmar')}</option>
-              ${fornecedores.map(f => `<option value="${f.id}" ${f.id === compra.fornecedorId ? 'selected' : ''}>${Utils.escapeHtml(f.nome)}</option>`).join('')}
+              <option value="${Utils.escapeHtml(compra.fornecedorId || '')}" selected>${Utils.escapeHtml(compra.fornecedorNome || 'Fornecedor a confirmar')}</option>
+              ${fornecedores.filter(f => f.id !== compra.fornecedorId).map(f => `<option value="${f.id}">${Utils.escapeHtml(f.nome)}</option>`).join('')}
             </select>
           </div>
           <div class="form-group">
