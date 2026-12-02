@@ -153,7 +153,7 @@ const ComprasModule = {
   _cardCompra(c) {
     const statusColor = { Rascunho: 'badge-neutral', Aprovado: 'badge-gold', Pedido: 'badge-warning' };
     const acoes = {
-      Rascunho: `<button class="btn btn-ghost" data-cmp-action="aprovar" data-cmp-id="${c.id}">Aprovar</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
+      Rascunho: `<button class="btn btn-ghost" data-cmp-action="editar" data-cmp-id="${c.id}">Editar itens e vínculos</button> <button class="btn btn-ghost" data-cmp-action="aprovar" data-cmp-id="${c.id}">Aprovar</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
       Aprovado: `<button class="btn btn-primary" data-cmp-action="pedido" data-cmp-id="${c.id}">Marcar como Pedido</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
       Pedido:   `<button class="btn btn-primary" data-cmp-action="receber" data-cmp-id="${c.id}">Confirmar Recebimento</button>`,
     };
@@ -230,8 +230,13 @@ const ComprasModule = {
   },
 
   async _executarAcao(id, action) {
+    const compraAtual = this._compras.find(c => c.id === id);
+    if (action === 'editar') {
+      if (compraAtual) this._abrirModalEditarCompra(compraAtual);
+      return;
+    }
     if (this._serverMode) {
-      const compra = this._compras.find(c => c.id === id);
+      const compra = compraAtual;
       if (!compra) return;
       const nextStatus = action === 'aprovar' ? 'Aprovado'
         : action === 'pedido' ? 'Pedido'
@@ -628,6 +633,135 @@ const ComprasModule = {
     // Start with one empty item
     if (opcoes.length) { const o = opcoes[0]; itens = [{ chave: o.chave, ingredienteId: o.tipo === 'ingrediente' ? o.id : undefined, produtoId: o.tipo === 'produto' ? o.id : undefined, nome: o.nome, quantidade: 1, unidade: o.unidadeBase, custoUnitario: o.custoBase }]; }
     setTimeout(() => renderItens(), 50);
+  },
+
+  _abrirModalEditarCompra(compra) {
+    if (!compra || compra.status !== 'Rascunho') return;
+    const fornecedores = this._getFornecedores().filter(f => f.ativo || f.id === compra.fornecedorId);
+    const ings = this._getIngredientes().filter(i => i.ativo);
+    const produtos = this._getProdutos().filter(p => p.ativo);
+    const opcoes = [
+      ...ings.map(i => ({ ...i, tipo: 'ingrediente', chave: `i:${i.id}`, unidadeBase: i.unidade, custoBase: i.custoUnitario })),
+      ...produtos.map(p => ({ ...p, tipo: 'produto', chave: `p:${p.id}`, unidadeBase: 'un', custoBase: p.custoCompra || 0 })),
+    ];
+    let itens = (compra.itens || []).map(item => {
+      const chave = item.ingredienteId ? `i:${item.ingredienteId}` : item.produtoId ? `p:${item.produtoId}` : '';
+      const option = opcoes.find(o => o.chave === chave);
+      return {
+        ...item,
+        chave,
+        nome: item.nome || option?.nome || '',
+        quantidade: Number(item.quantidade) || 0,
+        unidade: item.unidade || option?.unidadeBase || 'un',
+        custoUnitario: Number(item.custoUnitario) || 0,
+      };
+    });
+
+    const renderItens = () => {
+      const cont = document.getElementById('cmp-edit-itens');
+      if (!cont) return;
+      cont.innerHTML = itens.map((it, idx) => `
+        <div style="display:grid;grid-template-columns:1fr 80px 60px 90px 28px;gap:6px;align-items:center;margin-bottom:6px">
+          <select class="form-input" data-cmp-edit-item="${idx}">
+            <option value="" ${!it.chave ? 'selected' : ''}>— Não vincular (manter nome) —</option>
+            ${opcoes.map(o => `<option value="${o.chave}" ${o.chave === it.chave ? 'selected' : ''}>${o.tipo === 'produto' ? 'Produto · ' : ''}${Utils.escapeHtml(o.nome)}</option>`).join('')}
+          </select>
+          <input type="number" class="form-input" data-cmp-edit-qty="${idx}" min="0.001" step="0.001" value="${it.quantidade}" aria-label="Quantidade">
+          <input type="text" class="form-input" data-cmp-edit-un="${idx}" value="${Utils.escapeHtml(it.unidade)}" aria-label="Unidade">
+          <input type="number" class="form-input" data-cmp-edit-custo="${idx}" min="0" step="0.01" value="${it.custoUnitario}" aria-label="Custo unitário">
+          <button class="btn-icon btn-icon--danger" data-cmp-edit-del="${idx}" type="button" aria-label="Remover item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        </div>
+        <div style="font-size:var(--text-xs);color:var(--text-muted);margin:-2px 0 8px 2px">${Utils.escapeHtml(it.nome || 'Item sem descrição')}</div>
+      `).join('');
+      cont.querySelectorAll('[data-cmp-edit-item]').forEach(sel => sel.addEventListener('change', e => {
+        const idx = Number(e.target.dataset.cmpEditItem);
+        const option = opcoes.find(o => o.chave === e.target.value);
+        itens[idx] = option
+          ? { ...itens[idx], chave: option.chave, ingredienteId: option.tipo === 'ingrediente' ? option.id : undefined, produtoId: option.tipo === 'produto' ? option.id : undefined }
+          : { ...itens[idx], chave: '', ingredienteId: undefined, produtoId: undefined };
+        renderItens();
+      }));
+      cont.querySelectorAll('[data-cmp-edit-qty]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditQty)].quantidade = parseFloat(e.target.value) || 0; }));
+      cont.querySelectorAll('[data-cmp-edit-un]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditUn)].unidade = e.target.value; }));
+      cont.querySelectorAll('[data-cmp-edit-custo]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditCusto)].custoUnitario = parseFloat(e.target.value) || 0; }));
+      cont.querySelectorAll('[data-cmp-edit-del]').forEach(btn => btn.addEventListener('click', e => { itens.splice(Number(e.target.closest('[data-cmp-edit-del]').dataset.cmpEditDel), 1); renderItens(); }));
+    };
+
+    UI.openModal({
+      title: `Editar compra #${compra.numeroPedidoCompra}`,
+      size: 'wide',
+      body: `
+        <div class="form-row">
+          <div class="form-group" style="flex:2">
+            <label class="form-label">Fornecedor</label>
+            <select class="form-input" id="cmp-edit-forn">
+              <option value="">Fornecedor a confirmar</option>
+              ${fornecedores.map(f => `<option value="${f.id}" ${f.id === compra.fornecedorId ? 'selected' : ''}>${Utils.escapeHtml(f.nome)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Data</label>
+            <input type="date" class="form-input" id="cmp-edit-data" value="${Utils.escapeHtml(compra.dataCompra || new Date().toISOString().slice(0,10))}">
+          </div>
+          <div class="form-group">
+            <label class="form-label">Pagamento</label>
+            <input type="text" class="form-input" id="cmp-edit-pgto" value="${Utils.escapeHtml(compra.formaPagamento || '')}" placeholder="À vista, 30 dias…">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Itens e vínculos</label>
+          <p style="font-size:var(--text-sm);color:var(--text-muted);margin:0 0 10px">Escolha o ingrediente ou produto correspondente em cada linha. “Não vincular” mantém o item no pedido sem movimentar estoque.</p>
+          <div id="cmp-edit-itens"></div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Observações</label>
+          <input type="text" class="form-input" id="cmp-edit-obs" value="${Utils.escapeHtml(compra.observacoes || '')}" placeholder="Opcional">
+        </div>
+      `,
+      confirmLabel: 'Salvar alterações',
+      onConfirm: async () => {
+        const fornId = document.getElementById('cmp-edit-forn')?.value || '';
+        const forn = fornecedores.find(f => f.id === fornId);
+        const data = document.getElementById('cmp-edit-data')?.value || '';
+        const pgto = document.getElementById('cmp-edit-pgto')?.value?.trim() || '';
+        const obs = document.getElementById('cmp-edit-obs')?.value?.trim() || '';
+        const itensFinal = itens.filter(it => it.nome && it.quantidade > 0).map(it => ({
+          ingredienteId: it.ingredienteId,
+          produtoId: it.produtoId,
+          nome: it.nome,
+          quantidade: it.quantidade,
+          unidade: it.unidade || 'un',
+          custoUnitario: it.custoUnitario,
+        }));
+        if (!itensFinal.length) { UI.toast('Mantenha pelo menos um item válido.', 'error'); return; }
+        const linked = itensFinal.map(it => it.ingredienteId || it.produtoId).filter(Boolean);
+        if (new Set(linked).size !== linked.length) { UI.toast('Não é possível vincular o mesmo ingrediente duas vezes no rascunho.', 'error'); return; }
+        const payload = {
+          fornecedorId: fornId || null,
+          fornecedorNome: forn?.nome || compra.fornecedorNome || 'Fornecedor a confirmar',
+          observacoes: obs,
+          dataCompra: data || null,
+          notaFiscal: compra.notaFiscal || '',
+          formaPagamento: pgto,
+          itens: itensFinal,
+        };
+        try {
+          const saved = this._serverMode
+            ? await API.updateServerPurchase(compra.id, payload)
+            : { ...compra, ...payload, itens: itensFinal, total: itensFinal.reduce((sum, item) => sum + item.quantidade * item.custoUnitario, 0) };
+          const idx = this._compras.findIndex(c => c.id === compra.id);
+          if (idx >= 0) this._compras[idx] = saved;
+          if (!this._serverMode) Stores.compras.set(this._compras);
+          UI.closeModal();
+          this._render();
+          this._bindEvents();
+          UI.toast('Rascunho atualizado com os vínculos escolhidos.', 'success');
+        } catch (error) {
+          UI.toast(error.code === 'purchase_not_editable' ? 'Só rascunhos podem ser editados.' : 'Não foi possível salvar as alterações.', 'danger');
+        }
+      },
+    });
+    setTimeout(renderItens, 50);
   },
 
   _importarCupom() {

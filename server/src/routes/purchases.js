@@ -43,6 +43,30 @@ const purchaseSchema = z.object({
   }
 });
 
+const purchaseUpdateSchema = z.object({
+  fornecedorId: z.string().max(100).optional().nullable(),
+  fornecedorNome: z.string().max(200).default(''),
+  observacoes: z.string().max(2000).default(''),
+  dataCompra: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  notaFiscal: z.string().max(100).default(''),
+  formaPagamento: z.string().max(200).default(''),
+  itens: z.array(purchaseItemSchema).min(1),
+}).superRefine((purchase, ctx) => {
+  const seen = new Set();
+  for (let index = 0; index < purchase.itens.length; index += 1) {
+    const item = purchase.itens[index];
+    const itemId = item.produtoId || item.ingredienteId;
+    if (!itemId && !item.nome) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Informe um ingrediente ou produto', path: ['itens', index] });
+      continue;
+    }
+    if (itemId && seen.has(itemId)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Item duplicado na compra', path: ['itens', index] });
+    }
+    if (itemId) seen.add(itemId);
+  }
+});
+
 const statusSchema = z.object({
   status: z.enum(['Rascunho', 'Aprovado', 'Pedido', 'Recebido', 'Cancelado']),
 });
@@ -262,6 +286,48 @@ export default async function purchasesRoutes(app) {
       const purchase = await fetchPurchase(client, id);
       await client.query('COMMIT');
       return reply.code(201).send({ data: purchase });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+
+  app.patch('/purchases/:id', { preHandler: requirePermission('purchases.manage') }, async (request, reply) => {
+    const id = z.string().min(1).max(100).safeParse(request.params.id);
+    const parsed = purchaseUpdateSchema.safeParse(request.body);
+    if (!id.success || !parsed.success) return reply.code(400).send({ error: 'validation_error', details: parsed.success ? undefined : parsed.error.flatten() });
+    const data = parsed.data;
+    const client = await app.db.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query('SELECT id,status FROM purchases WHERE id=$1 FOR UPDATE', [id.data]);
+      if (!current.rowCount) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: 'purchase_not_found' });
+      }
+      if (current.rows[0].status !== 'Rascunho') {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: 'purchase_not_editable' });
+      }
+      const total = data.itens.reduce((sum, item) => sum + item.quantidade * item.custoUnitario, 0);
+      await client.query(`
+        UPDATE purchases
+        SET supplier_id=$2, supplier_name=$3, total=$4, notes=$5, purchased_at=$6,
+            invoice_number=$7, payment_method=$8, updated_at=now()
+        WHERE id=$1
+      `, [id.data, data.fornecedorId || null, data.fornecedorNome, total, data.observacoes,
+        data.dataCompra || null, data.notaFiscal, data.formaPagamento]);
+      await client.query('DELETE FROM purchase_items WHERE purchase_id=$1', [id.data]);
+      await insertPurchaseItems(client, id.data, data.itens);
+      await client.query(`
+        INSERT INTO audit_logs (user_id,action,entity_type,entity_id,metadata,ip)
+        VALUES ($1,'purchase.update','purchase',$2,$3,$4)
+      `, [request.user.id, id.data, { itemCount: data.itens.length, linkedItemCount: data.itens.filter(item => item.ingredienteId || item.produtoId).length }, request.ip]);
+      const purchase = await fetchPurchase(client, id.data);
+      await client.query('COMMIT');
+      return { data: purchase };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
