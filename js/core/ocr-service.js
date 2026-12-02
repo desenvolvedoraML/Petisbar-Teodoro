@@ -233,6 +233,10 @@ const OcrService = {
     // por esse cabeçalho evita transformar "PC x", "Un x" e "Kg x" em itens.
     const extrairItensNfce = () => {
       const encontrados = [];
+      const codigoPorDescricao = new Map();
+      const normalizarDescricao = valor => String(valor || '')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const unidade = 'KG|KGS|G|GR|L|LT|LTS|ML|UN|UNID|CX|SC|PCT?|P[CÇT]|LA';
       const reQuantidade = new RegExp(`^([\\d.,]+)\\s+(${unidade})\\s*(?:[xX×])?\\s*$`, 'i');
       const reNumero = /^([\d.,]+)(?:\s+([\d.,]+))?$/;
@@ -265,6 +269,10 @@ const OcrService = {
         }
 
         if (nome.length < 3 || /^(?:PC|P[CÇ]|UN|KG|G|GR|L|LT|ML|CX|SC|PT|LA)\s*[xX×]?$/i.test(nome)) continue;
+        // Quando o código do item ficou sozinho, guardamos a associação
+        // mesmo que a foto não tenha preservado os preços. Outra foto pode
+        // conter a mesma descrição com a quantidade/preço legíveis.
+        if (!cabecalho) codigoPorDescricao.set(normalizarDescricao(nome), codigoItem);
 
         let indiceQuantidade = -1;
         for (let j = i + 1; j <= Math.min(linhas.length - 1, i + 6); j++) {
@@ -282,20 +290,67 @@ const OcrService = {
         const quantidade = this._parseBR(quantidadeMatch[1]);
         const unidadeItem = normUnit(quantidadeMatch[2]);
         const precos = [];
+        let linhasNumericasConsecutivas = 0;
         for (let j = indiceQuantidade + 1; j <= Math.min(linhas.length - 1, indiceQuantidade + 5); j++) {
           if (/^\d{3}(?:\s|$)/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
           const numero = linhas[j].match(reNumero);
           if (numero) {
             precos.push(this._parseBR(numero[1]));
             if (numero[2]) precos.push(this._parseBR(numero[2]));
+            linhasNumericasConsecutivas++;
+          } else if (precos.length) {
+            break;
           }
           if (precos.length >= 2) break;
         }
         const custoUnitario = precos[0];
         const subtotal = precos[1] || quantidade * custoUnitario;
         if (this._itemValido(nome, quantidade, custoUnitario)) {
-          encontrados.push({ nome, quantidade, unidade: unidadeItem, custoUnitario, subtotal, ingredienteId: '', _ocrCodigo: codigoItem });
+          // Prefira blocos em que a quantidade vem logo após o cabeçalho e
+          // os dois preços aparecem juntos. Fotos sobrepostas costumam
+          // misturar a coluna de um item com a descrição do item seguinte.
+          let score = 10 - Math.max(0, indiceQuantidade - (i + 1)) * 2;
+          if (indiceQuantidade === i + 1) score += 3;
+          if (precos.length >= 2) score += 8;
+          else if (precos.length === 1) score += 2;
+          if (linhasNumericasConsecutivas > 2) score -= 3;
+          encontrados.push({ nome, quantidade, unidade: unidadeItem, custoUnitario, subtotal, ingredienteId: '', _ocrCodigo: codigoItem, _ocrScore: score });
         }
+      }
+
+      // Algumas fotos imprimem o número comercial (ex.: 3381 CEBOLA) em
+      // uma linha separada do número do item (025). Reaproveite a descrição
+      // e o preço legíveis nessa outra ocorrência, sem criar um item novo.
+      const reDescricaoCodificada = /^(\d{4,14})\s+([A-ZÀ-Ú].+)$/i;
+      for (let i = 0; i < linhas.length; i++) {
+        const descricao = linhas[i].match(reDescricaoCodificada);
+        if (!descricao || /^\d{8,14}\s+/.test(linhas[i])) continue;
+        const nome = limparNome(descricao[2]);
+        if (nome.length < 3) continue;
+        let indiceQuantidade = -1;
+        for (let j = i + 1; j <= Math.min(linhas.length - 1, i + 6); j++) {
+          if (reQuantidade.test(linhas[j])) { indiceQuantidade = j; break; }
+          if (/^\d{3}(?:\s|$)/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
+        }
+        if (indiceQuantidade < 0) continue;
+        const quantidadeMatch = linhas[indiceQuantidade].match(reQuantidade);
+        const quantidade = this._parseBR(quantidadeMatch[1]);
+        const unidadeItem = normUnit(quantidadeMatch[2]);
+        const precos = [];
+        for (let j = indiceQuantidade + 1; j <= Math.min(linhas.length - 1, indiceQuantidade + 5); j++) {
+          if (/^\d{3}(?:\s|$)/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
+          const numero = linhas[j].match(reNumero);
+          if (numero) {
+            precos.push(this._parseBR(numero[1]));
+            if (numero[2]) precos.push(this._parseBR(numero[2]));
+          } else if (precos.length) break;
+          if (precos.length >= 2) break;
+        }
+        const custoUnitario = precos[0];
+        const subtotal = precos[1] || quantidade * custoUnitario;
+        if (!this._itemValido(nome, quantidade, custoUnitario)) continue;
+        const codigoItem = codigoPorDescricao.get(normalizarDescricao(nome)) || '';
+        encontrados.push({ nome, quantidade, unidade: unidadeItem, custoUnitario, subtotal, ingredienteId: '', _ocrCodigo: codigoItem, _ocrScore: 5 + (precos.length >= 2 ? 8 : 2) });
       }
       return encontrados;
     };
@@ -441,11 +496,14 @@ const OcrService = {
     const porCodigo = new Map();
     const semCodigo = [];
     for (const item of candidatosBrutos) {
-      if (item._ocrCodigo) porCodigo.set(item._ocrCodigo, item);
+      if (item._ocrCodigo) {
+        const anterior = porCodigo.get(item._ocrCodigo);
+        if (!anterior || (item._ocrScore || 0) >= (anterior._ocrScore || 0)) porCodigo.set(item._ocrCodigo, item);
+      }
       else semCodigo.push(item);
     }
     const candidatos = [...porCodigo.values(), ...semCodigo].map(item => {
-      const { _ocrCodigo, ...limpo } = item;
+      const { _ocrCodigo, _ocrScore, ...limpo } = item;
       return limpo;
     });
     const itensUnicos = candidatos.filter(item => {
