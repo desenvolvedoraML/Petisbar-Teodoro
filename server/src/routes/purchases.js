@@ -75,6 +75,13 @@ function number(value) {
   return Number(value || 0);
 }
 
+function dateOnly(value) {
+  if (!value) return '';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
+}
+
 function mapPurchase(row) {
   return {
     id: row.id,
@@ -95,8 +102,8 @@ function mapPurchase(row) {
     })),
     total: number(row.total),
     observacoes: row.notes,
-    dataCompra: row.purchased_at ? String(row.purchased_at).slice(0, 10) : '',
-    dataRecebimento: row.received_at ? String(row.received_at).slice(0, 10) : '',
+    dataCompra: dateOnly(row.purchased_at),
+    dataRecebimento: dateOnly(row.received_at),
     notaFiscal: row.invoice_number,
     formaPagamento: row.payment_method,
     criadoEm: row.created_at,
