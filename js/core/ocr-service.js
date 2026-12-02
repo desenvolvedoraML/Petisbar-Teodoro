@@ -179,7 +179,10 @@ const OcrService = {
       const imagemParaOCR = imagemPreparada.toDataURL('image/png');
       const resultado = await Promise.race([
         worker.recognize(imagemParaOCR),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('OCR não respondeu em 15 segundos; use Nova Compra para cadastrar este comprovante')), 15000)),
+        // Em celulares, a primeira foto também precisa carregar o modelo
+        // português do Tesseract. Cupons fotografados têm alta resolução e
+        // podem levar bem mais de 15 s; abortar aqui devolvia texto vazio.
+        new Promise((_, reject) => setTimeout(() => reject(new Error('OCR não respondeu em 90 segundos')), 90000)),
       ]);
       return resultado.data.text;
     } finally {

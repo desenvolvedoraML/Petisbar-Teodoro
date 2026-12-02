@@ -695,7 +695,10 @@ const ComprasModule = {
             if (statusEl) statusEl.textContent = `Servidor indisponível. Lendo foto ${i + 1} localmente…`;
             return Promise.race([
               OcrService.processar(files[i], progresso),
-              new Promise((_, reject) => setTimeout(() => reject(new Error('Leitura local excedeu 35 segundos')), 35000)),
+              // O OCR local pode carregar o modelo e processar uma foto
+              // grande em celulares mais lentos. O limite precisa ser maior
+              // que o timeout interno do Tesseract para não gerar texto vazio.
+              new Promise((_, reject) => setTimeout(() => reject(new Error('Leitura local excedeu 95 segundos')), 95000)),
             ]);
           });
           textos.push(texto);
