@@ -253,7 +253,9 @@ const OcrService = {
         } else if (/^\d{3}$/.test(linhas[i]) && linhas[i + 1]) {
           // Em algumas fotos o código do item fica sozinho e a descrição
           // começa na linha seguinte (ex.: "020" / "5393 ALCAT...").
-          const proxima = linhas[i + 1].match(/^(?:\d{3,14}\s+)?(.+)$/);
+          let descricaoIndex = i + 1;
+          while (descricaoIndex <= Math.min(linhas.length - 1, i + 3) && /^[\d.,]+$/.test(linhas[descricaoIndex])) descricaoIndex++;
+          const proxima = (linhas[descricaoIndex] || '').match(/^(?:\d{3,14}\s+)?(.+)$/);
           if (!proxima) continue;
           codigoItem = linhas[i];
           nome = limparNome(proxima[1]);
@@ -270,6 +272,11 @@ const OcrService = {
           if (/^\d{3}(?:\s|$)/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
         }
         if (indiceQuantidade < 0) continue;
+
+        // Se um cabeçalho em linha única encontrou outro produto antes da
+        // quantidade, a foto está em ordem de colunas e essa ocorrência não
+        // é confiável; outra foto sobreposta normalmente traz o item inteiro.
+        if (cabecalho && linhas.slice(i + 1, indiceQuantidade).some(l => /^\d{3,14}\s+[A-ZÀ-Ú]/i.test(l))) continue;
 
         const quantidadeMatch = linhas[indiceQuantidade].match(reQuantidade);
         const quantidade = this._parseBR(quantidadeMatch[1]);
