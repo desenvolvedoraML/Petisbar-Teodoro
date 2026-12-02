@@ -319,6 +319,13 @@ const API = {
     })).data;
   },
 
+  async updateServerPurchase(id, purchase) {
+    return (await this._request(`/purchases/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(purchase),
+    })).data;
+  },
+
   async updateServerPurchaseStatus(id, status) {
     return (await this._request(`/purchases/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
