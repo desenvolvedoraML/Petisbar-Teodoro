@@ -228,6 +228,70 @@ const OcrService = {
       return map[(u || '').toUpperCase().trim()] || 'un';
     };
 
+    // NFC-e fotografada: o Vision normalmente devolve o cabeçalho do item
+    // em uma linha e quantidade/preço nas linhas seguintes. Parsear primeiro
+    // por esse cabeçalho evita transformar "PC x", "Un x" e "Kg x" em itens.
+    const extrairItensNfce = () => {
+      const encontrados = [];
+      const unidade = 'KG|KGS|G|GR|L|LT|LTS|ML|UN|UNID|CX|SC|PCT?|P[CÇ]';
+      const reQuantidade = new RegExp(`^([\\d.,]+)\\s+(${unidade})\\s*(?:[xX×])?\\s*$`, 'i');
+      const reNumero = /^([\d.,]+)(?:\s+([\d.,]+))?$/;
+      const reCabecalho = /^(\d{3})\s+(?:(?:\d{8,14})\s+)?(.+)$/;
+      const limparNome = valor => String(valor || '')
+        .replace(/^\d{3}\s+/, '')
+        .replace(/^\d{3,14}\s+/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      for (let i = 0; i < linhas.length; i++) {
+        let nome = '';
+        let cabecalho = linhas[i].match(reCabecalho);
+        if (cabecalho) {
+          nome = limparNome(cabecalho[2]);
+        } else if (/^\d{3}$/.test(linhas[i]) && linhas[i + 1]) {
+          // Em algumas fotos o código do item fica sozinho e a descrição
+          // começa na linha seguinte (ex.: "020" / "5393 ALCAT...").
+          const proxima = linhas[i + 1].match(/^(?:\d{3,14}\s+)?(.+)$/);
+          if (!proxima) continue;
+          nome = limparNome(proxima[1]);
+          i++;
+        } else {
+          continue;
+        }
+
+        if (nome.length < 3 || /^(?:PC|P[CÇ]|UN|KG|G|GR|L|LT|ML|CX|SC|PT|LA)\s*[xX×]?$/i.test(nome)) continue;
+
+        let indiceQuantidade = -1;
+        for (let j = i + 1; j <= Math.min(linhas.length - 1, i + 6); j++) {
+          if (reQuantidade.test(linhas[j])) { indiceQuantidade = j; break; }
+          if (/^\d{3}\s+/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
+        }
+        if (indiceQuantidade < 0) continue;
+
+        const quantidadeMatch = linhas[indiceQuantidade].match(reQuantidade);
+        const quantidade = this._parseBR(quantidadeMatch[1]);
+        const unidadeItem = normUnit(quantidadeMatch[2]);
+        const precos = [];
+        for (let j = indiceQuantidade + 1; j <= Math.min(linhas.length - 1, indiceQuantidade + 5); j++) {
+          if (/^\d{3}\s+/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
+          const numero = linhas[j].match(reNumero);
+          if (numero) {
+            precos.push(this._parseBR(numero[1]));
+            if (numero[2]) precos.push(this._parseBR(numero[2]));
+          }
+          if (precos.length >= 2) break;
+        }
+        const custoUnitario = precos[0];
+        const subtotal = precos[1] || quantidade * custoUnitario;
+        if (this._itemValido(nome, quantidade, custoUnitario)) {
+          encontrados.push({ nome, quantidade, unidade: unidadeItem, custoUnitario, subtotal, ingredienteId: '' });
+        }
+      }
+      return encontrados;
+    };
+
+    const itensNfce = extrairItensNfce();
+
     // Padrão 1 — NFC-e / ECF com código: "001 NOME QTD UN *PRECO TOTAL"
     const RE1 = /^\d{1,3}\s+(.+?)\s+([\d,]+)\s+(KG|KGS|G|GR|L|LT|LTS|ML|UN|UNID|CX|SC|PCT?|P[CÇ])\s+\*?([\d,]+)\s+([\d,]+)/i;
 
@@ -363,7 +427,8 @@ const OcrService = {
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const assinaturas = new Set();
-    const itensUnicos = itens.filter(item => {
+    const candidatos = itensNfce.length ? itensNfce : itens;
+    const itensUnicos = candidatos.filter(item => {
       const assinatura = `${normalizarNome(item.nome)}|${item.quantidade}|${item.unidade}|${item.custoUnitario}`;
       if (assinaturas.has(assinatura)) return false;
       assinaturas.add(assinatura);
