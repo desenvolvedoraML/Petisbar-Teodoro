@@ -191,7 +191,22 @@ const OcrService = {
   },
 
   parsearCupom(texto) {
-    const linhas = texto.split('\n').map(l => l.trim()).filter(Boolean);
+    const linhasOriginais = texto.split('\n').map(l => l.trim()).filter(Boolean);
+    // Em fotos de NFC-e o Vision às vezes quebra a linha numérica em duas:
+    // "1,000 Un x" e, logo abaixo, "9,39 9,39". Reunir as duas linhas evita
+    // que "Un x", "PC x" ou a unidade isolada sejam tratados como produto.
+    const linhas = [];
+    for (let i = 0; i < linhasOriginais.length; i++) {
+      const atual = linhasOriginais[i];
+      const parcial = atual.match(/^([\d.,]+)\s+(KG|KGS|G|GR|L|LT|LTS|ML|UN|UNID|CX|SC|PCT?|P[CÇ])\s+[xX×]\s*$/i);
+      const precos = (linhasOriginais[i + 1] || '').match(/^([\d.,]+)\s+([\d.,]+)$/);
+      if (parcial && precos) {
+        linhas.push(`${atual} ${precos[1]} ${precos[2]}`);
+        i++;
+      } else {
+        linhas.push(atual);
+      }
+    }
     const itens  = [];
     let   total  = 0;
 
@@ -342,9 +357,21 @@ const OcrService = {
       }
     }
 
+    // A mesma linha pode aparecer em duas fotos sobrepostas. Preserve linhas
+    // legítimas com preços diferentes, mas elimine a repetição exata do lote.
+    const normalizarNome = nome => String(nome || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const assinaturas = new Set();
+    const itensUnicos = itens.filter(item => {
+      const assinatura = `${normalizarNome(item.nome)}|${item.quantidade}|${item.unidade}|${item.custoUnitario}`;
+      if (assinaturas.has(assinatura)) return false;
+      assinaturas.add(assinatura);
+      return true;
+    });
     const cnpj = (texto.match(/CNPJ\s*[:.]?\s*([\d./-]{14,18})/i) || [])[1] || '';
     const chaveAcesso = (texto.replace(/\s/g, '').match(/\d{44}/) || [])[0] || '';
-    return { itens, total, cnpj, chaveAcesso };
+    return { itens: itensUnicos, total, cnpj, chaveAcesso };
   },
 
   matchIngrediente(nomeItem, ingredientes) {
@@ -372,6 +399,7 @@ const OcrService = {
 
   _itemValido(nome, qty, cu) {
     return nome.length >= 3 && qty > 0 && cu > 0
+      && !/^(?:PC|P[CÇ]|UN|KG|G|GR|L|LT|ML|CX|SC|PT|LA)\s*[xX×]?(?:\s+KG)?$/i.test(nome.trim())
       && !/\b(TRIBUTOS?|IMPOSTO|FEDERAL|ESTADUAL|MUNICIPAL|PAGAMENTO|PROTOCOLO|DESCONTO|SUBTOTAL|VALOR\s+A\s+PAGAR)\b/i.test(nome);
   },
 };
