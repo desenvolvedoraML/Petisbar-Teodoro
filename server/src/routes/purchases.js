@@ -5,8 +5,8 @@ import { requirePermission } from '../middleware/auth.js';
 import { convertQuantity } from '../domain/orders.js';
 
 const purchaseItemSchema = z.object({
-  ingredienteId: z.string().max(100).optional().transform(value => value || undefined),
-  produtoId: z.string().max(100).optional().transform(value => value || undefined),
+  ingredienteId: z.string().max(100).nullable().optional().transform(value => value || undefined),
+  produtoId: z.string().max(100).nullable().optional().transform(value => value || undefined),
   nome: z.string().min(1).max(200).optional(),
   quantidade: z.number().positive(),
   unidade: z.string().min(1).max(20),
