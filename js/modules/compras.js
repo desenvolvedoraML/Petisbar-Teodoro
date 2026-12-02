@@ -676,6 +676,7 @@ const ComprasModule = {
       const statusEl = document.getElementById('ocr-status');
       if (statusEl && files.length > 1) statusEl.textContent = `Lendo ${files.length} fotos…`;
       let qr = null;
+      let servidorErro = '';
       const textos = [];
       let ultimoProgresso = 0;
       const atualizarProgresso = (indice, pct) => {
@@ -691,7 +692,8 @@ const ComprasModule = {
         if (!qr) qr = await OcrService.lerQr(files[i]).catch(() => null);
         try {
           const progresso = pct => atualizarProgresso(i, pct);
-          const texto = await this._processarOcrServidor(files[i], progresso).catch(async () => {
+          const texto = await this._processarOcrServidor(files[i], progresso).catch(async error => {
+            servidorErro = error?.message || 'falha não identificada';
             if (statusEl) statusEl.textContent = `Servidor indisponível. Lendo foto ${i + 1} localmente…`;
             return Promise.race([
               OcrService.processar(files[i], progresso),
@@ -723,12 +725,16 @@ const ComprasModule = {
 
       if (!itens.length) {
         const dica = qr ? 'O QR foi encontrado, mas os itens precisam de uma foto mais nítida.' : 'Enquadre o cupom inteiro, inclusive o QR Code.';
+        const diagnosticoServidor = servidorErro
+          ? `<p style="color:#f3c969"><strong>OCR do servidor:</strong> ${Utils.escapeHtml(servidorErro)}</p>`
+          : '';
         UI.openModal({
           title: 'Leitura concluída sem itens',
           size: 'wide',
           body: `<div class="empty-state" style="padding:12px 0;text-align:left">
             <p><strong>Não foi possível transformar as fotos em itens.</strong></p>
             <p>${Utils.escapeHtml(dica)} O texto lido foi preservado abaixo para diagnóstico; nenhuma compra foi criada.</p>
+            ${diagnosticoServidor}
             <textarea class="form-input" rows="10" readonly style="width:100%;font-family:monospace;font-size:12px">${Utils.escapeHtml(texto || '(nenhum texto retornado pelo OCR)')}</textarea>
           </div>`,
           confirmLabel: 'Fechar',
@@ -753,8 +759,18 @@ const ComprasModule = {
 
   async _processarOcrServidor(file, onProgress) {
     onProgress?.(10);
-    const dataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
+    // Reduzir a foto antes do POST evita ultrapassar o limite de 10 MB do
+    // Fastify (e de 8 MB do endpoint) em celulares. A imagem continua nítida
+    // o suficiente para o DOCUMENT_TEXT_DETECTION do Google Vision.
+    let dataUrl;
+    try {
+      const canvas = await OcrService.prepararImagem(file);
+      dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    } catch (_) {
+      dataUrl = await new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
+    }
     const imageBase64 = String(dataUrl).split(',')[1] || '';
+    if (!imageBase64) throw new Error('não foi possível preparar a foto');
     onProgress?.(25);
     const controller = new AbortController();
     // O servidor do Petisbar aguarda até 30 s pelo Google Vision. O cliente
@@ -763,7 +779,8 @@ const ComprasModule = {
     const timeout = setTimeout(() => controller.abort(), 40000);
     let response;
     try {
-      response = await fetch('../api/v1/purchases/ocr', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ imageBase64 }), signal: controller.signal });
+      const endpoint = new URL('/api/v1/purchases/ocr', window.location.origin).href;
+      response = await fetch(endpoint, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ imageBase64 }), signal: controller.signal });
     } catch (error) {
       if (error?.name === 'AbortError') throw new Error('OCR do servidor demorou mais de 40 segundos');
       throw error;
@@ -771,7 +788,17 @@ const ComprasModule = {
       clearTimeout(timeout);
     }
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error === 'ocr_not_configured' ? 'OCR do servidor ainda não configurado' : payload.error || 'Falha no OCR do servidor');
+    if (!response.ok) {
+      const mensagens = {
+        ocr_not_configured: 'OCR do servidor ainda não configurado',
+        image_too_large: 'a foto ainda ficou grande demais para o servidor',
+        invalid_image: 'o servidor recusou o formato da foto',
+        ocr_provider_timeout: 'o Google Vision excedeu o tempo limite',
+        ocr_provider_unavailable: 'não foi possível conectar ao Google Vision',
+        ocr_provider_error: 'o Google Vision recusou a imagem',
+      };
+      throw new Error(mensagens[payload.error] || `${payload.error || 'falha no OCR do servidor'} (HTTP ${response.status})`);
+    }
     onProgress?.(100);
     return payload.data?.text || '';
   },
