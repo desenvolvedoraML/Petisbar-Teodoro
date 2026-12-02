@@ -734,8 +734,6 @@ const ComprasModule = {
           custoUnitario: it.custoUnitario,
         }));
         if (!itensFinal.length) { UI.toast('Mantenha pelo menos um item válido.', 'error'); return; }
-        const linked = itensFinal.map(it => it.ingredienteId || it.produtoId).filter(Boolean);
-        if (new Set(linked).size !== linked.length) { UI.toast('Não é possível vincular o mesmo ingrediente duas vezes no rascunho.', 'error'); return; }
         const payload = {
           fornecedorId: fornId || null,
           fornecedorNome: forn?.nome || compra.fornecedorNome || 'Fornecedor a confirmar',

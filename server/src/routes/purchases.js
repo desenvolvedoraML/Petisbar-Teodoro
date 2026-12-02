@@ -24,22 +24,11 @@ const purchaseSchema = z.object({
   formaPagamento: z.string().max(200).default(''),
   itens: z.array(purchaseItemSchema).min(1),
 }).superRefine((purchase, ctx) => {
-  const seen = new Set();
   for (let index = 0; index < purchase.itens.length; index += 1) {
     const item = purchase.itens[index];
-    const itemId = item.produtoId || item.ingredienteId;
-    if (!itemId && !item.nome) {
+    if (!(item.produtoId || item.ingredienteId) && !item.nome) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Informe um ingrediente ou produto', path: ['itens', index] });
-      continue;
     }
-    if (itemId && seen.has(itemId)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Item duplicado na compra',
-        path: ['itens', index, item.produtoId ? 'produtoId' : 'ingredienteId'],
-      });
-    }
-    if(itemId)seen.add(itemId);
   }
 });
 
@@ -52,18 +41,11 @@ const purchaseUpdateSchema = z.object({
   formaPagamento: z.string().max(200).default(''),
   itens: z.array(purchaseItemSchema).min(1),
 }).superRefine((purchase, ctx) => {
-  const seen = new Set();
   for (let index = 0; index < purchase.itens.length; index += 1) {
     const item = purchase.itens[index];
-    const itemId = item.produtoId || item.ingredienteId;
-    if (!itemId && !item.nome) {
+    if (!(item.produtoId || item.ingredienteId) && !item.nome) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Informe um ingrediente ou produto', path: ['itens', index] });
-      continue;
     }
-    if (itemId && seen.has(itemId)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Item duplicado na compra', path: ['itens', index] });
-    }
-    if (itemId) seen.add(itemId);
   }
 });
 
@@ -179,12 +161,11 @@ async function applyReceipt(client, purchase, userId) {
       `, [`cost-${purchase.id}-${item.id}`, item.product_id, purchase.id, item.id, item.unit_cost, Number(item.quantity), item.unit, priorHistory.rowCount === 0]);
       await client.query('UPDATE products SET current_stock=$2, purchase_cost=$3, updated_at=now() WHERE id=$1', [item.product_id, nextStock, item.unit_cost]);
     } else continue;
-    const key = item.ingredient_id || item.product_id;
     await client.query(`
       INSERT INTO stock_movements (id, ingredient_id, product_id, movement_type, quantity, unit, reason, reference, movement_date, created_by)
       VALUES ($1,$2,$3,'entrada',$4,$5,'compra',$6,$7,$8)
       ON CONFLICT (id) DO NOTHING
-    `, [`mov-purchase-${purchase.id}-${key}`, item.ingredient_id || null, item.product_id || null, receivedQuantity, receivedUnit, purchase.id, receivedAt, userId]);
+    `, [`mov-purchase-${purchase.id}-${item.id}`, item.ingredient_id || null, item.product_id || null, receivedQuantity, receivedUnit, purchase.id, receivedAt, userId]);
   }
 
   await client.query(`
