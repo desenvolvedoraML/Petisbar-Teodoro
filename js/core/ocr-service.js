@@ -459,7 +459,20 @@ const OcrService = {
   },
 
   _parseBR(s) {
-    return parseFloat((s || '').replace(/\./g, '').replace(',', '.')) || 0;
+    const valor = String(s ?? '').trim().replace(/[^\d,.-]/g, '');
+    if (!valor) return 0;
+    const ultimaVirgula = valor.lastIndexOf(',');
+    const ultimoPonto = valor.lastIndexOf('.');
+    let normalizado = valor;
+    if (ultimaVirgula >= 0 && ultimoPonto >= 0) {
+      // Aceita tanto 1.234,56 quanto 1,234.56.
+      normalizado = ultimaVirgula > ultimoPonto
+        ? valor.replace(/\./g, '').replace(',', '.')
+        : valor.replace(/,/g, '');
+    } else if (ultimaVirgula >= 0) {
+      normalizado = valor.replace(',', '.');
+    }
+    return Number(normalizado) || 0;
   },
 
   _itemValido(nome, qty, cu) {
