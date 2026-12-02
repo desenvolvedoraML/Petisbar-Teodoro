@@ -289,6 +289,10 @@ const OcrService = {
         const quantidadeMatch = linhas[indiceQuantidade].match(reQuantidade);
         const quantidade = this._parseBR(quantidadeMatch[1]);
         const unidadeItem = normUnit(quantidadeMatch[2]);
+        // Uma coluna sobreposta pode atribuir a pesagem da CEBOLA ao item
+        // anterior (LTE 1L). Litros não podem ser pesados em kg; descarte
+        // essa combinação para que a ocorrência correta prevaleça.
+        if (unidadeItem === 'kg' && /\b\d+(?:[.,]\d+)?\s*L\b/i.test(nome)) continue;
         const precos = [];
         let linhasNumericasConsecutivas = 0;
         for (let j = indiceQuantidade + 1; j <= Math.min(linhas.length - 1, indiceQuantidade + 5); j++) {
