@@ -749,7 +749,7 @@ const ComprasModule = {
         if (match) it.ingredienteId = match.id;
       });
 
-      this._mostrarRevisaoCupom(itens, total, fiscal);
+      this._mostrarRevisaoCupom(itens, total, fiscal, texto);
     } catch (err) {
       if (document.getElementById('ocr-overlay')) document.body.removeChild(overlay);
       const detalhe = err?.message || (typeof err === 'string' ? err : JSON.stringify(err)) || 'erro desconhecido';
@@ -803,7 +803,7 @@ const ComprasModule = {
     return payload.data?.text || '';
   },
 
-  _mostrarRevisaoCupom(itens, total, fiscal = {}) {
+  _mostrarRevisaoCupom(itens, total, fiscal = {}, textoOcr = '') {
     const ings = this._getIngredientes().filter(i => i.ativo !== false);
     const fornecedores = this._getFornecedores().filter(f => f.ativo !== false);
     const somenteNumeros = value => String(value || '').replace(/\D/g, '');
@@ -853,6 +853,11 @@ const ComprasModule = {
         <p style="color:var(--text-muted);font-size:var(--text-sm);margin-bottom:var(--sp-3)">
           Confira e corrija os itens detectados antes de importar. Vincule cada item a um ingrediente do estoque.
         </p>
+        ${textoOcr ? `
+          <details style="margin-bottom:var(--sp-3)">
+            <summary style="cursor:pointer;color:var(--text-muted);font-size:var(--text-sm)">Diagnóstico da leitura (texto reconhecido)</summary>
+            <textarea class="form-input" rows="8" readonly style="width:100%;margin-top:var(--sp-2);font-family:monospace;font-size:12px">${Utils.escapeHtml(textoOcr)}</textarea>
+          </details>` : ''}
         <div style="overflow-x:auto;margin-bottom:var(--sp-4)">
           <table class="data-table" id="ocr-table">
             <thead>

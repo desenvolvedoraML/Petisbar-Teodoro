@@ -32,6 +32,7 @@ import settingsRoutes from './routes/settings.js';
 import accountingFiscalRoutes from './routes/accounting-fiscal.js';
 import promotionRoutes from './routes/promotions.js';
 import recipeCardRoutes from './routes/recipe-cards.js';
+import deliveryRoutes from './routes/delivery.js';
 import { startIfoodWorker } from './services/ifood-worker.js';
 
 export async function buildApp() {
@@ -77,6 +78,7 @@ export async function buildApp() {
   await app.register(userRoutes, { prefix: '/api/v1' });
   await app.register(aiRoutes, { prefix: '/api/v1' });
   await app.register(orderRoutes, { prefix: '/api/v1' });
+  await app.register(deliveryRoutes, { prefix: '/api/v1' });
   await app.register(clientsRoutes, { prefix: '/api/v1' });
   await app.register(stockRoutes, { prefix: '/api/v1' });
   await app.register(financeRoutes, { prefix: '/api/v1' });

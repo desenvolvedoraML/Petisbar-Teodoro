@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { allocateDeliveryRoutes, normalizeArea } from '../src/domain/delivery-routing.js';
+
+test('normaliza bairro como área canônica e remove acentos da chave', () => {
+  assert.deepEqual(normalizeArea({ district: 'São Cristóvão', city: 'Rio de Janeiro' }), {
+    key: 'sao-cristovao', label: 'São Cristóvão', postalCode: '',
+  });
+});
+
+test('não envia dois motoboys para a mesma área quando há entregadores suficientes', () => {
+  const result = allocateDeliveryRoutes({
+    drivers: [
+      { id: 'd1', name: 'Ana', active: true, available: true },
+      { id: 'd2', name: 'Beto', active: true, available: true },
+      { id: 'd3', name: 'Caio', active: true, available: true },
+    ],
+    orders: [
+      { id: 'o1', deliveryAddress: { district: 'Centro', city: 'Niterói', postalCode: '24000-000' } },
+      { id: 'o2', deliveryAddress: { district: 'Centro', city: 'Niterói', postalCode: '24010-000' } },
+      { id: 'o3', deliveryAddress: { district: 'Icaraí', city: 'Niterói', postalCode: '24200-000' } },
+    ],
+  });
+  assert.equal(result.routes.length, 2);
+  assert.deepEqual(result.routes.flatMap(route => route.areaKeys).sort(), ['centro', 'icarai']);
+  assert.equal(new Set(result.routes.flatMap(route => route.stops.map(stop => stop.id))).size, 3);
+});
+
+test('mantém pedidos pendentes quando não há motoboy disponível', () => {
+  const result = allocateDeliveryRoutes({ orders: [{ id: 'o1', deliveryAddress: { district: 'Centro' } }], drivers: [] });
+  assert.equal(result.routes.length, 0);
+  assert.equal(result.unassigned[0].id, 'o1');
+});

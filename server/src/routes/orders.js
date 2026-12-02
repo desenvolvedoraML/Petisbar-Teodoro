@@ -15,6 +15,33 @@ const listSchema = z.object({
 });
 const idSchema = z.string().min(1).max(200);
 const statusSchema = z.object({ status: z.enum(ORDER_STATUSES) });
+const orderBarcode = orderNumber => `PB-${String(orderNumber).padStart(6, '0')}`;
+
+function printTicketFromRow(row) {
+  return {
+    barcode: orderBarcode(row.order_number),
+    orderNumber: Number(row.order_number),
+    clientName: row.client_name,
+    customerPhone: row.customer_phone,
+    fulfillmentType: row.fulfillment_type,
+    deliveryAddress: row.delivery_address || {},
+    paymentMethod: row.payment_method,
+    notes: row.notes,
+    items: (row.items || []).map(item => ({
+      name: item.name, quantity: Number(item.quantity), options: item.options || {}, subtotal: Number(item.subtotal || 0),
+    })),
+    total: Number(row.total),
+    createdAt: row.created_at,
+  };
+}
+
+async function ensurePrintTicket(client, row, userId) {
+  const payload = printTicketFromRow(row);
+  await client.query(`INSERT INTO order_print_jobs(order_id,print_type,status,payload,requested_by)
+    VALUES($1,'comanda','requested',$2,$3) ON CONFLICT(order_id,print_type) DO NOTHING`, [row.id, JSON.stringify(payload), userId]);
+  const saved = await client.query("SELECT payload FROM order_print_jobs WHERE order_id=$1 AND print_type='comanda'", [row.id]);
+  return saved.rows[0]?.payload || payload;
+}
 const createSchema = z.object({
   clientId: z.string().max(100).nullable().optional(),
   clientName: z.string().trim().min(1).max(120).default('Balcão'),
@@ -37,6 +64,7 @@ function serializeOrder(row) {
   return {
     id: row.id,
     orderNumber: Number(row.order_number),
+    barcode: orderBarcode(row.order_number),
     source: row.source,
     clientId: row.client_id,
     clientName: row.client_name,
@@ -175,6 +203,20 @@ export default async function orderRoutes(app) {
     return { data: serializeOrder(result.rows[0]) };
   });
 
+  app.post('/orders/:id/print-ticket', { preHandler: requirePermission('orders.write') }, async (request, reply) => {
+    const id = idSchema.safeParse(request.params.id);
+    if (!id.success) return reply.code(400).send({ error: 'validation_error' });
+    const client = await app.db.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(`${orderSelect} WHERE o.id=$1 GROUP BY o.id`, [id.data]);
+      if (!result.rowCount) throw Object.assign(new Error('order_not_found'), { code: 'order_not_found', statusCode: 404 });
+      const ticket = await ensurePrintTicket(client, result.rows[0], request.user.id);
+      await client.query('COMMIT');
+      return { data: ticket };
+    } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  });
+
   app.patch('/orders/:id/status', { preHandler: requirePermission('orders.write') }, async (request, reply) => {
     const id = idSchema.safeParse(request.params.id);
     const body = statusSchema.safeParse(request.body);
@@ -182,6 +224,8 @@ export default async function orderRoutes(app) {
     const client = await app.db.connect();
     try {
       await client.query('BEGIN');
+      const before = await client.query('SELECT status FROM orders WHERE id=$1 FOR UPDATE', [id.data]);
+      if (!before.rowCount) throw Object.assign(new Error('order_not_found'), { code: 'order_not_found', statusCode: 404 });
       const order = await transitionOrderStatus(client, {
         orderId: id.data,
         nextStatus: body.data.status,
@@ -189,11 +233,14 @@ export default async function orderRoutes(app) {
         ip: request.ip,
       });
       const current = await client.query(`${orderSelect} WHERE o.id=$1 GROUP BY o.id`, [order.id]);
+      const printTicket = body.data.status === 'Em Produção' && before.rows[0].status !== 'Em Produção'
+        ? await ensurePrintTicket(client, current.rows[0], request.user.id)
+        : null;
       const emailResult = await client.query('SELECT ca.email FROM customer_accounts ca JOIN orders o ON o.customer_account_id=ca.id WHERE o.id=$1', [order.id]);
       await client.query('COMMIT');
       const email = emailResult.rows[0]?.email;
       if (email) void sendCustomerEmail({ email, subject: `Pedido #${current.rows[0].order_number}: ${body.data.status}`, text: `Seu pedido #${current.rows[0].order_number} agora está com status: ${body.data.status}.` }).catch(error => request.log.error({ event: 'order_status_email_failed', orderId: order.id, error: error.message }, 'falha ao enviar atualização do pedido'));
-      return { data: serializeOrder(current.rows[0]) };
+      return { data: serializeOrder(current.rows[0]), ...(printTicket ? { printTicket } : {}) };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;

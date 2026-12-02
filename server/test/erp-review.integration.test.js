@@ -101,7 +101,10 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
     let order;
     await t.test('pedido público, repetição concorrente, produção, retirada e estorno',async()=>{
       const payload={...publicOrder(),notes:'[TESTE SEM ESTOQUE] texto do cliente'};const orders=await Promise.all([call('POST','/public/orders',payload,false,201),call('POST','/public/orders',payload,false,201)]);assert.equal(orders[0].data.id,orders[1].data.id);order=orders[0].data;
-      assert.equal(order.status,'Em Produção');
+       assert.equal(order.status,'Novo');
+       const accepted=await call('PATCH',`/orders/${order.id}/status`,{status:'Em Produção'});
+       assert.equal(accepted.data.status,'Em Produção');
+       assert.equal(Number((await q("SELECT count(*) FROM order_print_jobs WHERE order_id=$1",[order.id])).rows[0].count),1);
       await call('PATCH',`/orders/${order.id}/status`,{status:'Pronto'});
       // Altering a recipe after acceptance must not change the reservation snapshot.
       await call('PUT',`/technical-sheets/${product}`,{rendimento:1,itens:[{ingredienteId:ingredient,quantidade:300,unidade:'g'}]});
@@ -115,7 +118,7 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       const id=`pay-${tag}`;await q("INSERT INTO order_payments(id,order_id,provider,method,status,gross_amount) VALUES($1,$2,'mercadopago','Pix','action_required',25)",[id,o.id]);
       const snapshot={status:'processed',statusDetail:'accredited',feeAmount:.25,payload:{external_reference:o.id,total_amount:'25.00',total_paid_amount:'25.00',live_mode:true}};
       const c=await db.connect();try{await c.query('BEGIN');await applyPaymentSnapshot(c,id,snapshot);await c.query('COMMIT');await c.query('BEGIN');await applyPaymentSnapshot(c,id,snapshot);await c.query('COMMIT');}finally{c.release();}
-      assert.equal((await q('SELECT status FROM orders WHERE id=$1',[o.id])).rows[0].status,'Em Produção');
+       assert.equal((await q('SELECT status FROM orders WHERE id=$1',[o.id])).rows[0].status,'Pago');
       assert.equal(Number((await q("SELECT count(*) FROM financial_entries WHERE effect_key=$1",[`payment-fee:${id}`])).rows[0].count),1);
     });
     await t.test('caixa concorrente, movimento repetido e fechamento auditável',async()=>{
