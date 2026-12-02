@@ -301,7 +301,9 @@ const OcrService = {
           } else if (precos.length) {
             break;
           }
-          if (precos.length >= 2) break;
+          // Não interrompa no segundo número: uma terceira linha numérica
+          // antes do próximo item é um sinal de colunas sobrepostas e deve
+          // reduzir a pontuação dessa ocorrência.
         }
         const custoUnitario = precos[0];
         const subtotal = precos[1] || quantidade * custoUnitario;
