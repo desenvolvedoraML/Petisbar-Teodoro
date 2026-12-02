@@ -223,7 +223,7 @@ const OcrService = {
     const normUnit = u => {
       const map = {
         KG:'kg', KGS:'kg', G:'g', GR:'g', L:'L', LT:'L', LTS:'L',
-        ML:'ml', UN:'un', UNID:'un', CX:'cx', SC:'sc', PCT:'un', PC:'un', PÇ:'un',
+        ML:'ml', UN:'un', UNID:'un', CX:'cx', SC:'sc', PCT:'un', PC:'un', PÇ:'un', PT:'un', LA:'un',
       };
       return map[(u || '').toUpperCase().trim()] || 'un';
     };
@@ -233,7 +233,7 @@ const OcrService = {
     // por esse cabeçalho evita transformar "PC x", "Un x" e "Kg x" em itens.
     const extrairItensNfce = () => {
       const encontrados = [];
-      const unidade = 'KG|KGS|G|GR|L|LT|LTS|ML|UN|UNID|CX|SC|PCT?|P[CÇ]';
+      const unidade = 'KG|KGS|G|GR|L|LT|LTS|ML|UN|UNID|CX|SC|PCT?|P[CÇT]|LA';
       const reQuantidade = new RegExp(`^([\\d.,]+)\\s+(${unidade})\\s*(?:[xX×])?\\s*$`, 'i');
       const reNumero = /^([\d.,]+)(?:\s+([\d.,]+))?$/;
       const reCabecalho = /^(\d{3})\s+(?:(?:\d{8,14})\s+)?(.+)$/;
@@ -245,14 +245,17 @@ const OcrService = {
 
       for (let i = 0; i < linhas.length; i++) {
         let nome = '';
+        let codigoItem = '';
         let cabecalho = linhas[i].match(reCabecalho);
         if (cabecalho) {
+          codigoItem = cabecalho[1];
           nome = limparNome(cabecalho[2]);
         } else if (/^\d{3}$/.test(linhas[i]) && linhas[i + 1]) {
           // Em algumas fotos o código do item fica sozinho e a descrição
           // começa na linha seguinte (ex.: "020" / "5393 ALCAT...").
           const proxima = linhas[i + 1].match(/^(?:\d{3,14}\s+)?(.+)$/);
           if (!proxima) continue;
+          codigoItem = linhas[i];
           nome = limparNome(proxima[1]);
           i++;
         } else {
@@ -264,7 +267,7 @@ const OcrService = {
         let indiceQuantidade = -1;
         for (let j = i + 1; j <= Math.min(linhas.length - 1, i + 6); j++) {
           if (reQuantidade.test(linhas[j])) { indiceQuantidade = j; break; }
-          if (/^\d{3}\s+/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
+          if (/^\d{3}(?:\s|$)/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
         }
         if (indiceQuantidade < 0) continue;
 
@@ -273,7 +276,7 @@ const OcrService = {
         const unidadeItem = normUnit(quantidadeMatch[2]);
         const precos = [];
         for (let j = indiceQuantidade + 1; j <= Math.min(linhas.length - 1, indiceQuantidade + 5); j++) {
-          if (/^\d{3}\s+/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
+          if (/^\d{3}(?:\s|$)/.test(linhas[j]) || /^QTD\.?\s+TOTAL/i.test(linhas[j])) break;
           const numero = linhas[j].match(reNumero);
           if (numero) {
             precos.push(this._parseBR(numero[1]));
@@ -284,7 +287,7 @@ const OcrService = {
         const custoUnitario = precos[0];
         const subtotal = precos[1] || quantidade * custoUnitario;
         if (this._itemValido(nome, quantidade, custoUnitario)) {
-          encontrados.push({ nome, quantidade, unidade: unidadeItem, custoUnitario, subtotal, ingredienteId: '' });
+          encontrados.push({ nome, quantidade, unidade: unidadeItem, custoUnitario, subtotal, ingredienteId: '', _ocrCodigo: codigoItem });
         }
       }
       return encontrados;
@@ -427,7 +430,17 @@ const OcrService = {
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const assinaturas = new Set();
-    const candidatos = itensNfce.length ? itensNfce : itens;
+    const candidatosBrutos = itensNfce.length ? itensNfce : itens;
+    const porCodigo = new Map();
+    const semCodigo = [];
+    for (const item of candidatosBrutos) {
+      if (item._ocrCodigo) porCodigo.set(item._ocrCodigo, item);
+      else semCodigo.push(item);
+    }
+    const candidatos = [...porCodigo.values(), ...semCodigo].map(item => {
+      const { _ocrCodigo, ...limpo } = item;
+      return limpo;
+    });
     const itensUnicos = candidatos.filter(item => {
       const assinatura = `${normalizarNome(item.nome)}|${item.quantidade}|${item.unidade}|${item.custoUnitario}`;
       if (assinaturas.has(assinatura)) return false;
