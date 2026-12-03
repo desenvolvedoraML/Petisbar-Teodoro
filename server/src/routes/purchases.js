@@ -64,7 +64,10 @@ function receiptQuantity(item, targetUnit) {
     return { quantity: convertQuantity(quantity, item.unit, targetUnit), unit: targetUnit };
   } catch (error) {
     if (error.code !== 'incompatible_units' || item.unit !== 'un' || !['kg', 'L'].includes(targetUnit)) throw error;
-    const match = String(item.name || '').match(/(?:^|[^\d])([0-9]+(?:[.,][0-9]+)?)\s*(kg|k|g|l|lt|ml)\b/i);
+    const itemName = String(item.name || '');
+    const ocrGrams = itemName.match(/\bPIM REI CHINEZ\s+(\d{1,2})6\b/i);
+    const match = itemName.match(/(?:^|[^\d])([0-9]+(?:[.,][0-9]+)?)\s*(kg|k|g|l|lt|ml)\b/i)
+      || (ocrGrams && ['', ocrGrams[1], 'g']);
     if (!match) {
       error.message = `Unidade incompatível no item ${item.name}: ${item.unit} → ${targetUnit}`;
       throw error;
@@ -411,6 +414,9 @@ export default async function purchasesRoutes(app) {
       return { data: updated };
     } catch (error) {
       await client.query('ROLLBACK');
+      if (error.code === 'incompatible_units') {
+        return reply.code(409).send({ error: error.code, message: error.message });
+      }
       throw error;
     } finally {
       client.release();

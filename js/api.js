@@ -42,7 +42,7 @@ const API = {
       throw new Error('authentication_required');
     }
     if (!response.ok) {
-      const error = new Error(payload.error || `http_${response.status}`);
+      const error = new Error(payload.message || payload.error || `http_${response.status}`);
       error.code = payload.error;
       error.status = response.status;
       error.details = payload.details;
