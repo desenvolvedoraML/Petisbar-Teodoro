@@ -656,6 +656,97 @@ const ComprasModule = {
         custoUnitario: Number(item.custoUnitario) || 0,
       };
     });
+    let autosaveTimer = null;
+    let autosaveBusy = false;
+    let autosaveQueued = false;
+    let autosavePendingClose = false;
+
+    const setAutosaveStatus = (text, tone = 'muted') => {
+      const status = document.getElementById('cmp-edit-autosave-status');
+      if (!status) return;
+      status.textContent = text;
+      status.style.color = tone === 'error' ? 'var(--danger)' : tone === 'success' ? 'var(--success)' : 'var(--text-muted)';
+    };
+
+    const collectPayload = () => {
+      const fornId = document.getElementById('cmp-edit-forn')?.value || '';
+      const forn = fornecedores.find(f => f.id === fornId);
+      const data = document.getElementById('cmp-edit-data')?.value || '';
+      const pgto = document.getElementById('cmp-edit-pgto')?.value?.trim() || '';
+      const obs = document.getElementById('cmp-edit-obs')?.value?.trim() || '';
+      const itensFinal = itens.filter(it => it.nome && it.quantidade > 0).map(it => ({
+        ingredienteId: it.ingredienteId,
+        produtoId: it.produtoId,
+        nome: it.nome,
+        quantidade: it.quantidade,
+        unidade: it.unidade || 'un',
+        custoUnitario: it.custoUnitario,
+      }));
+      if (!itensFinal.length) return null;
+      return {
+        fornecedorId: fornId || null,
+        fornecedorNome: forn?.nome || compra.fornecedorNome || 'Fornecedor a confirmar',
+        observacoes: obs,
+        dataCompra: data || null,
+        notaFiscal: compra.notaFiscal || '',
+        formaPagamento: pgto,
+        itens: itensFinal,
+      };
+    };
+
+    const persistDraft = async ({ close = false, manual = false } = {}) => {
+      if (!document.getElementById('cmp-edit-itens')) return;
+      if (autosaveBusy) {
+        autosaveQueued = true;
+        autosavePendingClose ||= close;
+        return;
+      }
+      const payload = collectPayload();
+      if (!payload) {
+        if (manual) UI.toast('Mantenha pelo menos um item válido.', 'error');
+        setAutosaveStatus('Preencha pelo menos um item válido.', 'error');
+        return;
+      }
+      autosaveBusy = true;
+      setAutosaveStatus(close ? 'Salvando alterações…' : 'Salvando automaticamente…');
+      try {
+        const saved = this._serverMode
+          ? await API.updateServerPurchase(compra.id, payload)
+          : { ...compra, ...payload, itens: payload.itens, total: payload.itens.reduce((sum, item) => sum + item.quantidade * item.custoUnitario, 0) };
+        const idx = this._compras.findIndex(c => c.id === compra.id);
+        if (idx >= 0) this._compras[idx] = saved;
+        if (!this._serverMode) Stores.compras.set(this._compras);
+        Object.assign(compra, saved);
+        setAutosaveStatus(`Salvo automaticamente às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`, 'success');
+        if (close) {
+          UI.closeModal();
+          this._render();
+          this._bindEvents();
+          UI.toast('Rascunho atualizado com os vínculos escolhidos.', 'success');
+        }
+      } catch (error) {
+        setAutosaveStatus('Não foi possível salvar; tente novamente.', 'error');
+        if (manual) UI.toast(error.code === 'purchase_not_editable' ? 'Só rascunhos podem ser editados.' : 'Não foi possível salvar as alterações.', 'danger');
+      } finally {
+        autosaveBusy = false;
+        if (autosaveQueued && document.getElementById('cmp-edit-itens')) {
+          const shouldClose = autosavePendingClose;
+          autosaveQueued = false;
+          autosavePendingClose = false;
+          void persistDraft({ close: shouldClose, manual: shouldClose });
+        }
+      }
+    };
+
+    const scheduleAutosave = (immediate = false) => {
+      clearTimeout(autosaveTimer);
+      setAutosaveStatus('Alteração pendente…');
+      if (immediate) {
+        void persistDraft();
+        return;
+      }
+      autosaveTimer = setTimeout(() => { void persistDraft(); }, 450);
+    };
 
     const renderItens = () => {
       const cont = document.getElementById('cmp-edit-itens');
@@ -680,11 +771,12 @@ const ComprasModule = {
           ? { ...itens[idx], chave: option.chave, ingredienteId: option.tipo === 'ingrediente' ? option.id : undefined, produtoId: option.tipo === 'produto' ? option.id : undefined }
           : { ...itens[idx], chave: '', ingredienteId: undefined, produtoId: undefined };
         renderItens();
+        scheduleAutosave(true);
       }));
-      cont.querySelectorAll('[data-cmp-edit-qty]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditQty)].quantidade = parseFloat(e.target.value) || 0; }));
-      cont.querySelectorAll('[data-cmp-edit-un]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditUn)].unidade = e.target.value; }));
-      cont.querySelectorAll('[data-cmp-edit-custo]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditCusto)].custoUnitario = parseFloat(e.target.value) || 0; }));
-      cont.querySelectorAll('[data-cmp-edit-del]').forEach(btn => btn.addEventListener('click', e => { itens.splice(Number(e.target.closest('[data-cmp-edit-del]').dataset.cmpEditDel), 1); renderItens(); }));
+      cont.querySelectorAll('[data-cmp-edit-qty]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditQty)].quantidade = parseFloat(e.target.value) || 0; scheduleAutosave(); }));
+      cont.querySelectorAll('[data-cmp-edit-un]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditUn)].unidade = e.target.value; scheduleAutosave(); }));
+      cont.querySelectorAll('[data-cmp-edit-custo]').forEach(el => el.addEventListener('input', e => { itens[Number(e.target.dataset.cmpEditCusto)].custoUnitario = parseFloat(e.target.value) || 0; scheduleAutosave(); }));
+      cont.querySelectorAll('[data-cmp-edit-del]').forEach(btn => btn.addEventListener('click', e => { itens.splice(Number(e.target.closest('[data-cmp-edit-del]').dataset.cmpEditDel), 1); renderItens(); scheduleAutosave(true); }));
     };
 
     UI.openModal({
@@ -710,6 +802,7 @@ const ComprasModule = {
         </div>
         <div class="form-group">
           <label class="form-label">Itens e vínculos</label>
+          <div id="cmp-edit-autosave-status" style="font-size:var(--text-xs);margin:-2px 0 10px;color:var(--text-muted)">As alterações são salvas automaticamente.</div>
           <p style="font-size:var(--text-sm);color:var(--text-muted);margin:0 0 10px">Escolha o ingrediente ou produto correspondente em cada linha. “Não vincular” mantém o item no pedido sem movimentar estoque.</p>
           <div id="cmp-edit-itens"></div>
         </div>
@@ -720,44 +813,13 @@ const ComprasModule = {
       `,
       confirmLabel: 'Salvar alterações',
       onConfirm: async () => {
-        const fornId = document.getElementById('cmp-edit-forn')?.value || '';
-        const forn = fornecedores.find(f => f.id === fornId);
-        const data = document.getElementById('cmp-edit-data')?.value || '';
-        const pgto = document.getElementById('cmp-edit-pgto')?.value?.trim() || '';
-        const obs = document.getElementById('cmp-edit-obs')?.value?.trim() || '';
-        const itensFinal = itens.filter(it => it.nome && it.quantidade > 0).map(it => ({
-          ingredienteId: it.ingredienteId,
-          produtoId: it.produtoId,
-          nome: it.nome,
-          quantidade: it.quantidade,
-          unidade: it.unidade || 'un',
-          custoUnitario: it.custoUnitario,
-        }));
-        if (!itensFinal.length) { UI.toast('Mantenha pelo menos um item válido.', 'error'); return; }
-        const payload = {
-          fornecedorId: fornId || null,
-          fornecedorNome: forn?.nome || compra.fornecedorNome || 'Fornecedor a confirmar',
-          observacoes: obs,
-          dataCompra: data || null,
-          notaFiscal: compra.notaFiscal || '',
-          formaPagamento: pgto,
-          itens: itensFinal,
-        };
-        try {
-          const saved = this._serverMode
-            ? await API.updateServerPurchase(compra.id, payload)
-            : { ...compra, ...payload, itens: itensFinal, total: itensFinal.reduce((sum, item) => sum + item.quantidade * item.custoUnitario, 0) };
-          const idx = this._compras.findIndex(c => c.id === compra.id);
-          if (idx >= 0) this._compras[idx] = saved;
-          if (!this._serverMode) Stores.compras.set(this._compras);
-          UI.closeModal();
-          this._render();
-          this._bindEvents();
-          UI.toast('Rascunho atualizado com os vínculos escolhidos.', 'success');
-        } catch (error) {
-          UI.toast(error.code === 'purchase_not_editable' ? 'Só rascunhos podem ser editados.' : 'Não foi possível salvar as alterações.', 'danger');
-        }
+        clearTimeout(autosaveTimer);
+        await persistDraft({ close: true, manual: true });
       },
+    });
+    ['cmp-edit-forn', 'cmp-edit-data', 'cmp-edit-pgto', 'cmp-edit-obs'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', () => scheduleAutosave());
+      document.getElementById(id)?.addEventListener('change', () => scheduleAutosave(true));
     });
     setTimeout(renderItens, 50);
   },
