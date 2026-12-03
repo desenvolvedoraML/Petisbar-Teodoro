@@ -116,13 +116,28 @@ test('usa cadastro recebido do ERP sem substituir nome, foto ou disponibilidade'
   assert.match(element('catalog').innerHTML, /disabled.*aria-label="Adicionar"/);
 });
 
-test('consolida água, refrigerante e energético na categoria Bebidas', () => {
+test('ordena e agrupa as categorias públicas conforme a ordem do cardápio', () => {
   const { client } = loadClient();
-  for (const raw of ['Águas', 'Refrigerantes', 'Energéticos']) {
-    assert.equal(client.categoryLabel(raw), 'Bebidas');
-    assert.equal(client.categoryMatches({ category: raw }, 'Bebidas'), true);
+  client.products = [
+    { category: 'Bebidas' }, { category: 'Cervejas' }, { category: 'Drinks' },
+    { category: 'Açaí' }, { category: 'Petiscos' }, { category: 'BATATAS RECHEADAS' },
+    { category: 'Águas' }, { category: 'Refrigerantes' }, { category: 'Energéticos' },
+  ];
+  assert.deepEqual(JSON.parse(JSON.stringify(client.categories())), [
+    'Todos', 'Batatas Recheadas', 'Petiscos', 'Batidinha de Açaí',
+    'Drinks e Cervejas', 'Bebidas não Alcoólicas',
+  ]);
+  assert.equal(client.categoryLabel('Açaí'), 'Batidinha de Açaí');
+  assert.equal(client.categoryMatches({ category: 'Açaí' }, 'Batidinha de Açaí'), true);
+  for (const raw of ['Drinks', 'Cervejas']) {
+    assert.equal(client.categoryLabel(raw), 'Drinks e Cervejas');
+    assert.equal(client.categoryMatches({ category: raw }, 'Drinks e Cervejas'), true);
   }
-  assert.equal(client.categoryMatches({ category: 'Petiscos' }, 'Bebidas'), false);
+  for (const raw of ['Águas', 'Refrigerantes', 'Energéticos']) {
+    assert.equal(client.categoryLabel(raw), 'Bebidas não Alcoólicas');
+    assert.equal(client.categoryMatches({ category: raw }, 'Bebidas não Alcoólicas'), true);
+  }
+  assert.equal(client.categoryMatches({ category: 'Petiscos' }, 'Bebidas não Alcoólicas'), false);
 });
 
 test('modo de testes libera item com estoque zero e respeita limite do pedido', async () => {

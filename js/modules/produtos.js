@@ -104,6 +104,15 @@ const ProdutosModule = {
 
   _filtered() {
     const q = this._search.toLowerCase();
+    const categoryRank = category => {
+      const normalized = String(category || '').trim().toLocaleLowerCase('pt-BR');
+      if (normalized === 'batatas recheadas') return 0;
+      if (normalized === 'petiscos') return 1;
+      if (normalized === 'açaí') return 2;
+      if (['drinks', 'cervejas'].includes(normalized)) return 3;
+      if (['bebidas', 'águas', 'refrigerantes', 'energéticos'].includes(normalized)) return 4;
+      return 5;
+    };
     return this._items
       .filter(p => {
         if (q && !p.nome.toLowerCase().includes(q) && !(p.codigo || '').toLowerCase().includes(q)) return false;
@@ -113,6 +122,10 @@ const ProdutosModule = {
         return true;
       })
       .sort((a, b) => {
+        if (this._sortField === 'nome') {
+          const categoryDifference = categoryRank(a.categoria) - categoryRank(b.categoria);
+          if (categoryDifference) return categoryDifference;
+        }
         const av = this._sortValue(a, this._sortField);
         const bv = this._sortValue(b, this._sortField);
         const aMissing = av === null || av === undefined;
