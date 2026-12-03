@@ -141,9 +141,10 @@ const ComprasModule = {
                 <td style="font-size:var(--text-sm)">${c.itens.length} item(ns)</td>
                 <td style="text-align:right;font-weight:700">${Utils.currency(c.total)}</td>
                 <td><span class="badge ${c.status === 'Recebido' ? 'badge-success' : 'badge-danger'}">${c.status}</span></td>
+                <td><button class="btn btn-ghost" data-cmp-action="detalhes" data-cmp-id="${c.id}">Ver detalhes</button></td>
               </tr>
             `).join('') :
-              '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:32px">Sem histórico ainda.</td></tr>'}
+              '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:32px">Sem histórico ainda.</td></tr>'}
           </tbody>
         </table>
       </div>
@@ -233,6 +234,10 @@ const ComprasModule = {
 
   async _executarAcao(id, action) {
     const compraAtual = this._compras.find(c => c.id === id);
+    if (action === 'detalhes') {
+      if (compraAtual) this._abrirModalDetalhesCompra(compraAtual);
+      return;
+    }
     if (action === 'editar') {
       if (compraAtual) this._abrirModalEditarCompra(compraAtual);
       return;
@@ -291,6 +296,33 @@ const ComprasModule = {
     Stores.compras.set(compras);
     this._render();
     this._bindEvents();
+  },
+
+  _abrirModalDetalhesCompra(compra) {
+    const ingredientes = new Map(this._getIngredientes().map(i => [i.id, i]));
+    const produtos = new Map(this._getProdutos().map(p => [p.id, p]));
+    const itens = (compra.itens || []).map(item => {
+      const vinculo = item.ingredienteId ? ingredientes.get(item.ingredienteId) : item.produtoId ? produtos.get(item.produtoId) : null;
+      const vinculoTexto = vinculo ? `${item.ingredienteId ? 'Ingrediente' : 'Produto'}: ${vinculo.nome}` : 'Não vinculado';
+      return `<tr><td>${Utils.escapeHtml(item.nome || 'Item sem descrição')}</td><td>${item.quantidade} ${Utils.escapeHtml(item.unidade || 'un')}</td><td>${Utils.currency(item.custoUnitario)}</td><td>${Utils.currency(item.subtotal)}</td><td style="color:var(--text-muted);font-size:var(--text-xs)">${Utils.escapeHtml(vinculoTexto)}</td></tr>`;
+    }).join('');
+    UI.openModal({
+      title: `Detalhes da compra #${compra.numeroPedidoCompra}`,
+      size: 'wide',
+      body: `
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px">
+          <div><span class="form-label">Status</span><strong>${Utils.escapeHtml(compra.status)}</strong></div>
+          <div><span class="form-label">Fornecedor</span><strong>${Utils.escapeHtml(compra.fornecedorNome || 'Não informado')}</strong></div>
+          <div><span class="form-label">Data da compra</span><strong>${Utils.escapeHtml(Utils.formatShortDate(compra.dataCompra))}</strong></div>
+          <div><span class="form-label">Nota fiscal</span><strong>${Utils.escapeHtml(compra.notaFiscal || 'Não informada')}</strong></div>
+        </div>
+        <div class="table-wrap"><table class="data-table"><thead><tr><th>Descrição da nota</th><th>Quantidade</th><th>Custo unitário</th><th>Subtotal</th><th>Vínculo no ERP</th></tr></thead><tbody>${itens || '<tr><td colspan="5">Nenhum item registrado.</td></tr>'}</tbody></table></div>
+        <div style="text-align:right;font-size:var(--text-lg);font-weight:700;margin-top:14px">Total: ${Utils.currency(compra.total)}</div>
+        ${compra.observacoes ? `<p style="font-size:var(--text-sm);color:var(--text-muted);margin-top:12px">${Utils.escapeHtml(compra.observacoes)}</p>` : ''}
+      `,
+      confirmLabel: 'Fechar',
+      onConfirm: () => UI.closeModal(),
+    });
   },
 
   _confirmarRecebimento(compra) {
