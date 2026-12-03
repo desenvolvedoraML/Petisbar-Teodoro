@@ -152,8 +152,10 @@ const ComprasModule = {
 
   _cardCompra(c) {
     const statusColor = { Rascunho: 'badge-neutral', Aprovado: 'badge-gold', Pedido: 'badge-warning' };
+    const importedReceipt = String(c.tipo).toLowerCase() === 'automatico'
+      && Boolean(c.notaFiscal || String(c.observacoes || '').startsWith('Importado via'));
     const acoes = {
-      Rascunho: `<button class="btn btn-ghost" data-cmp-action="editar" data-cmp-id="${c.id}">Editar itens e vínculos</button> <button class="btn btn-ghost" data-cmp-action="aprovar" data-cmp-id="${c.id}">Aprovar</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
+      Rascunho: `<button class="btn btn-ghost" data-cmp-action="editar" data-cmp-id="${c.id}">Editar itens e vínculos</button> <button class="btn ${importedReceipt ? 'btn-primary' : 'btn-ghost'}" data-cmp-action="aprovar" data-cmp-id="${c.id}">${importedReceipt ? 'Aprovar e lançar entrada' : 'Aprovar'}</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
       Aprovado: `<button class="btn btn-primary" data-cmp-action="pedido" data-cmp-id="${c.id}">Marcar como Pedido</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
       Pedido:   `<button class="btn btn-primary" data-cmp-action="receber" data-cmp-id="${c.id}">Confirmar Recebimento</button>`,
     };
@@ -238,7 +240,9 @@ const ComprasModule = {
     if (this._serverMode) {
       const compra = compraAtual;
       if (!compra) return;
-      const nextStatus = action === 'aprovar' ? 'Aprovado'
+      const importedReceipt = String(compra.tipo).toLowerCase() === 'automatico'
+        && Boolean(compra.notaFiscal || String(compra.observacoes || '').startsWith('Importado via'));
+      const nextStatus = action === 'aprovar' ? (importedReceipt ? 'Recebido' : 'Aprovado')
         : action === 'pedido' ? 'Pedido'
           : action === 'cancelar' ? 'Cancelado'
             : action === 'receber' ? 'Recebido'
@@ -256,7 +260,7 @@ const ComprasModule = {
           this._ingredientes = ingredientes;
           void finance;
         }
-        UI.toast(nextStatus === 'Recebido' ? 'Compra recebida. Estoque e financeiro atualizados.' : `Compra marcada como ${nextStatus}.`, 'success');
+        UI.toast(nextStatus === 'Recebido' ? 'NF aprovada. Compra lançada: estoque, custo e financeiro atualizados.' : `Compra marcada como ${nextStatus}.`, 'success');
         this._render();
         this._bindEvents();
       } catch (error) {
@@ -269,7 +273,12 @@ const ComprasModule = {
     const compra  = compras.find(c => c.id === id);
     if (!compra) return;
 
-    if (action === 'aprovar')  compra.status = 'Aprovado';
+    if (action === 'aprovar') {
+      const importedReceipt = String(compra.tipo).toLowerCase() === 'automatico'
+        && Boolean(compra.notaFiscal || String(compra.observacoes || '').startsWith('Importado via'));
+      if (importedReceipt) { this._confirmarRecebimento(compra); return; }
+      compra.status = 'Aprovado';
+    }
     if (action === 'pedido')   compra.status = 'Pedido';
     if (action === 'cancelar') { if (String(compra.tipo).toLowerCase() !== 'automatico' && !confirm('Cancelar este pedido?')) return; compra.status = 'Cancelado'; }
     if (action === 'receber')  { this._confirmarRecebimento(compra); return; }
@@ -1174,7 +1183,7 @@ const ComprasModule = {
           }).then(saved => {
             this._compras.unshift(saved);
             this._render(); this._bindEvents();
-            UI.toast('Rascunho importado. Revise antes de aprovar ou receber.', 'success');
+            UI.toast('NF importada como rascunho. Revise os vínculos; depois use “Aprovar e lançar entrada”.', 'success');
           }).catch(error => UI.toast(error.message || 'Falha ao salvar o rascunho.', 'error'));
         } else {
           compras.unshift(novaCompra);
