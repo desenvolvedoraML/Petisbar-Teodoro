@@ -57,6 +57,27 @@ function number(value) {
   return Number(value || 0);
 }
 
+function receiptQuantity(item, targetUnit) {
+  const quantity = Number(item.quantity);
+  if (item.unit === targetUnit) return { quantity, unit: targetUnit };
+  try {
+    return { quantity: convertQuantity(quantity, item.unit, targetUnit), unit: targetUnit };
+  } catch (error) {
+    if (error.code !== 'incompatible_units' || item.unit !== 'un' || !['kg', 'L'].includes(targetUnit)) throw error;
+    const match = String(item.name || '').match(/(?:^|[^\d])([0-9]+(?:[.,][0-9]+)?)\s*(kg|k|g|l|lt|ml)\b/i);
+    if (!match) {
+      error.message = `Unidade incompatível no item ${item.name}: ${item.unit} → ${targetUnit}`;
+      throw error;
+    }
+    const measure = Number(match[1].replace(',', '.'));
+    const sourceUnit = match[2].toLowerCase();
+    const normalizedUnit = ['kg', 'k'].includes(sourceUnit) ? 'kg'
+      : ['l', 'lt'].includes(sourceUnit) ? 'L'
+        : sourceUnit;
+    return { quantity: convertQuantity(quantity * measure, normalizedUnit, targetUnit), unit: targetUnit };
+  }
+}
+
 function dateOnly(value) {
   if (!value) return '';
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
@@ -179,7 +200,8 @@ async function applyReceipt(client, purchase, userId) {
     if (item.ingredient_id) {
       const ingredient = await client.query('SELECT * FROM ingredients WHERE id=$1 FOR UPDATE', [item.ingredient_id]);
       if (!ingredient.rowCount) throw Object.assign(new Error('ingredient_not_found'),{code:'ingredient_not_found',statusCode:409});
-      receivedUnit=ingredient.rows[0].unit;receivedQuantity=convertQuantity(Number(item.quantity),item.unit,receivedUnit);
+      const normalized = receiptQuantity(item, ingredient.rows[0].unit);
+      receivedUnit=normalized.unit;receivedQuantity=normalized.quantity;
       const nextStock = number(ingredient.rows[0].current_stock) + receivedQuantity;
       const priorHistory = await client.query('SELECT 1 FROM cost_history WHERE ingredient_id=$1 LIMIT 1', [item.ingredient_id]);
       await client.query(`

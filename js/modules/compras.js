@@ -264,7 +264,12 @@ const ComprasModule = {
         this._render();
         this._bindEvents();
       } catch (error) {
-        UI.toast(error.code === 'received_purchase_locked' ? 'Compra recebida não pode voltar status.' : 'Não foi possível atualizar a compra.', 'danger');
+        const message = error.code === 'received_purchase_locked'
+          ? 'Compra recebida não pode voltar status.'
+          : error.code === 'incompatible_units'
+            ? (error.message || 'Há um item com unidade incompatível; revise o peso/volume do item.')
+            : 'Não foi possível atualizar a compra.';
+        UI.toast(message, 'danger');
       }
       return;
     }
