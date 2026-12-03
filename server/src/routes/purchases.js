@@ -113,8 +113,33 @@ async function fetchPurchase(client, id) {
   return rows[0] ? mapPurchase(rows[0]) : null;
 }
 
-async function insertPurchaseItems(client, purchaseId, items) {
-  for (const item of items) {
+async function resolvePurchaseItemIngredient(client, item, supplierName) {
+  if (item.produtoId || item.ingredienteId || !item.nome?.trim()) return { item, created: false };
+  const name = item.nome.trim();
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended(lower(btrim($1)),0))', [name]);
+  const existing = await client.query(
+    'SELECT id,unit FROM ingredients WHERE active=true AND lower(btrim(name))=lower(btrim($1)) ORDER BY id LIMIT 2',
+    [name],
+  );
+  if (existing.rowCount === 1) {
+    return { item: { ...item, ingredienteId: existing.rows[0].id, produtoId: undefined, unidade: item.unidade || existing.rows[0].unit }, created: false };
+  }
+  if (existing.rowCount > 1) return { item, created: false };
+  const id = `i-purchase-${randomUUID()}`;
+  await client.query(`
+    INSERT INTO ingredients (id, sku, name, category, unit, current_stock, minimum_stock, average_daily_use,
+      lead_time_days, package_quantity, unit_cost, supplier_name, active)
+    VALUES ($1,NULL,$2,'A classificar',$3,0,0,0,0,1,$4,$5,true)
+  `, [id, name, item.unidade || 'un', item.custoUnitario || 0, supplierName || '']);
+  return { item: { ...item, ingredienteId: id, produtoId: undefined, nome: name }, created: true };
+}
+
+async function insertPurchaseItems(client, purchaseId, items, supplierName = '') {
+  let autoCreatedCount = 0;
+  for (const originalItem of items) {
+    const resolved = await resolvePurchaseItemIngredient(client, originalItem, supplierName);
+    const item = resolved.item;
+    if (resolved.created) autoCreatedCount += 1;
     const source = item.produtoId ? 'products' : item.ingredienteId ? 'ingredients' : null;
     const sourceId = item.produtoId || item.ingredienteId;
     const sourceRow = source
@@ -128,6 +153,7 @@ async function insertPurchaseItems(client, purchaseId, items) {
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
     `, [purchaseId, item.ingredienteId || null, item.produtoId || null, name, item.quantidade, item.unidade || sourceRow.rows[0]?.unit || 'un', item.custoUnitario, subtotal]);
   }
+  return { autoCreatedCount };
 }
 
 async function applyReceipt(client, purchase, userId) {
@@ -136,6 +162,19 @@ async function applyReceipt(client, purchase, userId) {
   const items = await client.query('SELECT * FROM purchase_items WHERE purchase_id=$1', [purchase.id]);
 
   for (const item of items.rows) {
+    if (!item.ingredient_id && !item.product_id) {
+      const resolved = await resolvePurchaseItemIngredient(client, {
+        nome: item.name,
+        quantidade: Number(item.quantity),
+        unidade: item.unit,
+        custoUnitario: Number(item.unit_cost),
+      }, purchase.fornecedorNome);
+      if (resolved.item.ingredienteId) {
+        item.ingredient_id = resolved.item.ingredienteId;
+        item.unit = resolved.item.unidade || item.unit;
+        await client.query('UPDATE purchase_items SET ingredient_id=$2, unit=$3 WHERE id=$1', [item.id, item.ingredient_id, item.unit]);
+      }
+    }
     let receivedQuantity=Number(item.quantity),receivedUnit=item.unit;
     if (item.ingredient_id) {
       const ingredient = await client.query('SELECT * FROM ingredients WHERE id=$1 FOR UPDATE', [item.ingredient_id]);
@@ -270,10 +309,10 @@ export default async function purchasesRoutes(app) {
         request.user.id,
         data.tipo,
       ]);
-      await insertPurchaseItems(client, id, data.itens);
+      const catalog = await insertPurchaseItems(client, id, data.itens, data.fornecedorNome);
       const purchase = await fetchPurchase(client, id);
       await client.query('COMMIT');
-      return reply.code(201).send({ data: purchase });
+      return reply.code(201).send({ data: purchase, meta: { autoCreatedIngredientCount: catalog.autoCreatedCount } });
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
@@ -308,14 +347,14 @@ export default async function purchasesRoutes(app) {
       `, [id.data, data.fornecedorId || null, data.fornecedorNome, total, data.observacoes,
         data.dataCompra || null, data.notaFiscal, data.formaPagamento]);
       await client.query('DELETE FROM purchase_items WHERE purchase_id=$1', [id.data]);
-      await insertPurchaseItems(client, id.data, data.itens);
+      const catalog = await insertPurchaseItems(client, id.data, data.itens, data.fornecedorNome);
       await client.query(`
         INSERT INTO audit_logs (user_id,action,entity_type,entity_id,metadata,ip)
         VALUES ($1,'purchase.update','purchase',$2,$3,$4)
-      `, [request.user.id, id.data, { itemCount: data.itens.length, linkedItemCount: data.itens.filter(item => item.ingredienteId || item.produtoId).length }, request.ip]);
+      `, [request.user.id, id.data, { itemCount: data.itens.length, linkedItemCount: data.itens.filter(item => item.ingredienteId || item.produtoId).length, autoCreatedIngredientCount: catalog.autoCreatedCount }, request.ip]);
       const purchase = await fetchPurchase(client, id.data);
       await client.query('COMMIT');
-      return { data: purchase };
+      return { data: purchase, meta: { autoCreatedIngredientCount: catalog.autoCreatedCount } };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;
