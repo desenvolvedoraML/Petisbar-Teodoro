@@ -479,7 +479,14 @@ export default async function purchasesRoutes(app) {
       const oldIngredient = lockedIngredients.rows.find(row => row.id === oldIngredientId);
       const newIngredient = lockedIngredients.rows.find(row => row.id === newIngredientId);
 
-      const originalMovement = await client.query(
+      // A relink may already have happened. In that case the latest
+      // compensating entry is the movement that must be reversed, not the
+      // immutable original purchase entry.
+      const relinkMovement = await client.query(
+        "SELECT * FROM stock_movements WHERE id=$1 AND ingredient_id=$2 AND movement_type='entrada' FOR UPDATE",
+        [`mov-relink-${purchaseId.data}-${item.id}-${oldIngredientId}`, oldIngredientId],
+      );
+      const originalMovement = relinkMovement.rowCount ? relinkMovement : await client.query(
         "SELECT * FROM stock_movements WHERE id=$1 AND ingredient_id=$2 AND movement_type='entrada' FOR UPDATE",
         [`mov-purchase-${purchaseId.data}-${item.id}`, oldIngredientId],
       );
