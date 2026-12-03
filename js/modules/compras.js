@@ -694,6 +694,26 @@ const ComprasModule = {
       };
     };
 
+    const syncCatalogedLinks = saved => {
+      const available = (saved?.itens || []).map(item => ({ ...item }));
+      let linkedCount = 0;
+      itens.forEach((item, index) => {
+        if (item.ingredienteId || item.produtoId) return;
+        const matchIndex = available.findIndex(candidate => candidate.nome === item.nome
+          && Number(candidate.quantidade) === Number(item.quantidade)
+          && Number(candidate.custoUnitario) === Number(item.custoUnitario)
+          && (candidate.ingredienteId || candidate.produtoId));
+        if (matchIndex < 0) return;
+        const match = available.splice(matchIndex, 1)[0];
+        const chave = match.ingredienteId ? `i:${match.ingredienteId}` : `p:${match.produtoId}`;
+        itens[index] = { ...item, chave, ingredienteId: match.ingredienteId, produtoId: match.produtoId };
+        const select = document.querySelector(`[data-cmp-edit-item="${index}"]`);
+        if (select) select.value = chave;
+        linkedCount += 1;
+      });
+      return linkedCount;
+    };
+
     const persistDraft = async ({ close = false, manual = false } = {}) => {
       if (!document.getElementById('cmp-edit-itens')) return;
       if (autosaveBusy) {
@@ -717,7 +737,9 @@ const ComprasModule = {
         if (idx >= 0) this._compras[idx] = saved;
         if (!this._serverMode) Stores.compras.set(this._compras);
         Object.assign(compra, saved);
-        setAutosaveStatus(`Salvo automaticamente às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`, 'success');
+        const catalogedCount = syncCatalogedLinks(saved);
+        const catalogMessage = catalogedCount ? ` ${catalogedCount} item(ns) novo(s) foram cadastrados como insumo pendente.` : '';
+        setAutosaveStatus(`Salvo automaticamente às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.${catalogMessage}`, 'success');
         if (close) {
           UI.closeModal();
           this._render();
@@ -802,7 +824,7 @@ const ComprasModule = {
         </div>
         <div class="form-group">
           <label class="form-label">Itens e vínculos</label>
-          <div id="cmp-edit-autosave-status" style="font-size:var(--text-xs);margin:-2px 0 10px;color:var(--text-muted)">As alterações são salvas automaticamente.</div>
+          <div id="cmp-edit-autosave-status" style="font-size:var(--text-xs);margin:-2px 0 10px;color:var(--text-muted)">As alterações são salvas automaticamente. Itens sem cadastro viram insumos pendentes de classificação.</div>
           <p style="font-size:var(--text-sm);color:var(--text-muted);margin:0 0 10px">Escolha o ingrediente ou produto correspondente em cada linha. “Não vincular” mantém o item no pedido sem movimentar estoque.</p>
           <div id="cmp-edit-itens"></div>
         </div>
