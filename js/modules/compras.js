@@ -706,9 +706,26 @@ const ComprasModule = {
         if (matchIndex < 0) return;
         const match = available.splice(matchIndex, 1)[0];
         const chave = match.ingredienteId ? `i:${match.ingredienteId}` : `p:${match.produtoId}`;
+        const option = {
+          id: match.ingredienteId || match.produtoId,
+          nome: match.nome || item.nome,
+          tipo: match.ingredienteId ? 'ingrediente' : 'produto',
+          chave,
+          unidadeBase: match.unidade || item.unidade || 'un',
+          custoBase: Number(match.custoUnitario) || Number(item.custoUnitario) || 0,
+        };
+        if (!opcoes.some(candidate => candidate.chave === chave)) opcoes.push(option);
         itens[index] = { ...item, chave, ingredienteId: match.ingredienteId, produtoId: match.produtoId };
         const select = document.querySelector(`[data-cmp-edit-item="${index}"]`);
-        if (select) select.value = chave;
+        if (select) {
+          if (![...select.options].some(candidate => candidate.value === chave)) {
+            const newOption = document.createElement('option');
+            newOption.value = chave;
+            newOption.textContent = `${option.tipo === 'produto' ? 'Produto · ' : ''}${option.nome}`;
+            select.appendChild(newOption);
+          }
+          select.value = chave;
+        }
         linkedCount += 1;
       });
       return linkedCount;
