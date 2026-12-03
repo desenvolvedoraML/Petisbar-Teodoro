@@ -53,6 +53,10 @@ const statusSchema = z.object({
   status: z.enum(['Rascunho', 'Aprovado', 'Pedido', 'Recebido', 'Cancelado']),
 });
 
+const relinkSchema = z.object({
+  ingredienteId: z.string().min(1).max(100),
+});
+
 function number(value) {
   return Number(value || 0);
 }
@@ -417,6 +421,118 @@ export default async function purchasesRoutes(app) {
       if (error.code === 'incompatible_units') {
         return reply.code(409).send({ error: error.code, message: error.message });
       }
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
+
+  // Corrige um vínculo depois do recebimento sem apagar o histórico:
+  // reverte o movimento original e cria movimentos compensatórios auditáveis.
+  app.patch('/purchases/:id/items/:itemId/link', { preHandler: requirePermission('purchases.manage') }, async (request, reply) => {
+    const purchaseId = z.string().min(1).max(100).safeParse(request.params.id);
+    const itemId = z.string().min(1).max(100).safeParse(request.params.itemId);
+    const parsed = relinkSchema.safeParse(request.body);
+    if (!purchaseId.success || !itemId.success || !parsed.success) {
+      return reply.code(400).send({ error: 'validation_error' });
+    }
+
+    const client = await app.db.connect();
+    try {
+      await client.query('BEGIN');
+      const purchase = await client.query('SELECT * FROM purchases WHERE id=$1 FOR UPDATE', [purchaseId.data]);
+      if (!purchase.rowCount) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: 'purchase_not_found' });
+      }
+      if (purchase.rows[0].status !== 'Recebido') {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: 'purchase_must_be_received' });
+      }
+
+      const itemResult = await client.query('SELECT * FROM purchase_items WHERE id=$1 AND purchase_id=$2 FOR UPDATE', [itemId.data, purchaseId.data]);
+      if (!itemResult.rowCount) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: 'purchase_item_not_found' });
+      }
+      const item = itemResult.rows[0];
+      if (!item.ingredient_id) {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: 'purchase_item_is_not_ingredient' });
+      }
+      const oldIngredientId = item.ingredient_id;
+      const newIngredientId = parsed.data.ingredienteId;
+      if (oldIngredientId === newIngredientId) {
+        const current = await fetchPurchase(client, purchaseId.data);
+        await client.query('COMMIT');
+        return { data: current, meta: { changed: false } };
+      }
+
+      const lockedIngredients = await client.query(
+        'SELECT * FROM ingredients WHERE id = ANY($1::text[]) AND active=true FOR UPDATE',
+        [[oldIngredientId, newIngredientId]],
+      );
+      if (lockedIngredients.rowCount !== 2) {
+        await client.query('ROLLBACK');
+        return reply.code(404).send({ error: 'ingredient_not_found' });
+      }
+      const oldIngredient = lockedIngredients.rows.find(row => row.id === oldIngredientId);
+      const newIngredient = lockedIngredients.rows.find(row => row.id === newIngredientId);
+
+      const originalMovement = await client.query(
+        "SELECT * FROM stock_movements WHERE id=$1 AND ingredient_id=$2 AND movement_type='entrada' FOR UPDATE",
+        [`mov-purchase-${purchaseId.data}-${item.id}`, oldIngredientId],
+      );
+      if (!originalMovement.rowCount) {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: 'purchase_receipt_movement_not_found' });
+      }
+      const movement = originalMovement.rows[0];
+      const reserved = await client.query(
+        "SELECT COALESCE(sum(quantity),0) AS quantity FROM order_stock_reservations WHERE ingredient_id=$1 AND status='reserved'",
+        [oldIngredientId],
+      );
+      const availableOld = Number(oldIngredient.current_stock) - Number(reserved.rows[0].quantity);
+      if (Number(movement.quantity) > availableOld) {
+        await client.query('ROLLBACK');
+        return reply.code(409).send({ error: 'old_stock_already_consumed' });
+      }
+
+      const normalized = receiptQuantity(item, newIngredient.unit);
+      const newUnitCost = Number(item.subtotal) / normalized.quantity;
+      const today = new Date().toISOString().slice(0, 10);
+      const reversalId = `mov-relink-reversal-${purchaseId.data}-${item.id}`;
+      const replacementId = `mov-relink-${purchaseId.data}-${item.id}-${newIngredientId}`;
+      await client.query(
+        `INSERT INTO stock_movements (id, ingredient_id, movement_type, quantity, unit, reason, reference, movement_date, created_by)
+         VALUES ($1,$2,'saída',$3,$4,'correção de vínculo',$5,$6,$7)
+         ON CONFLICT (id) DO NOTHING`,
+        [reversalId, oldIngredientId, Number(movement.quantity), movement.unit, purchaseId.data, today, request.user.id],
+      );
+      await client.query('UPDATE ingredients SET current_stock=$2, updated_at=now() WHERE id=$1', [oldIngredientId, Number(oldIngredient.current_stock) - Number(movement.quantity)]);
+      await client.query('UPDATE ingredients SET current_stock=$2, unit_cost=$3, updated_at=now() WHERE id=$1', [newIngredientId, Number(newIngredient.current_stock) + normalized.quantity, newUnitCost]);
+      await client.query(
+        `INSERT INTO stock_movements (id, ingredient_id, movement_type, quantity, unit, reason, reference, movement_date, created_by)
+         VALUES ($1,$2,'entrada',$3,$4,'correção de vínculo',$5,$6,$7)
+         ON CONFLICT (id) DO NOTHING`,
+        [replacementId, newIngredientId, normalized.quantity, normalized.unit, purchaseId.data, today, request.user.id],
+      );
+      await client.query('UPDATE purchase_items SET ingredient_id=$2 WHERE id=$1', [item.id, newIngredientId]);
+      await client.query(
+        'UPDATE cost_history SET ingredient_id=$2, quantity=$3, unit=$4, unit_cost=$5 WHERE purchase_item_id=$1',
+        [item.id, newIngredientId, normalized.quantity, normalized.unit, newUnitCost],
+      );
+      await client.query(
+        `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata, ip)
+         VALUES ($1,'purchase.item_relink','purchase_item',$2,$3,$4)`,
+        [request.user.id, item.id, { purchaseId: purchaseId.data, oldIngredientId, newIngredientId, originalMovementId: movement.id, reversalId, replacementId }, request.ip],
+      );
+      const updated = await fetchPurchase(client, purchaseId.data);
+      await client.query('COMMIT');
+      return { data: updated, meta: { changed: true, oldIngredientId, newIngredientId, quantity: normalized.quantity, unit: normalized.unit } };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      if (error.code === 'incompatible_units') return reply.code(409).send({ error: error.code, message: error.message });
       throw error;
     } finally {
       client.release();
