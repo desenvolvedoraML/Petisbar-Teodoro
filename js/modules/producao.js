@@ -50,6 +50,8 @@ const ProducaoModule = {
       itens: (order.items || []).map(item => ({
         qty: Number(item.quantity),
         nome: item.name,
+        grupoCombo: item.comboGroupName || '',
+        options: item.options || {},
       })),
       total: Number(order.total),
       observacoes: order.notes,
@@ -153,9 +155,35 @@ const ProducaoModule = {
       </div>`;
   },
 
+  _renderItem(item) {
+    const labels = {
+      size: 'Tamanho', flavor: 'Sabor', sodaFlavor: 'Refrigerante',
+      beverage: 'Bebida', iceFlavor: 'Sabor do gelo', drink: 'Bebida',
+      complement: 'Complementos', flavoredIce: 'Gelo saborizado',
+    };
+    const options = item.options || {};
+    const details = Object.entries(options).flatMap(([key, selection]) => {
+      if (key === 'note' || key.startsWith('_')) return [];
+      const label = (Object.hasOwn(labels, key) ? labels[key] : key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ')).trim();
+      const values = [selection].flat().flatMap(value => {
+        if (value === true) return ['Sim'];
+        if (typeof value === 'number' && Number.isFinite(value)) return [String(value)];
+        return typeof value === 'string' && value.trim() ? [value.trim().replace(/-/g, ' ')] : [];
+      });
+      return values.length ? [`${label}: ${values.join(', ')}`] : [];
+    });
+    const note = typeof options.note === 'string' ? options.note.trim() : '';
+    return `<li>
+      <strong>${Utils.escapeHtml(String(item.qty))}× ${Utils.escapeHtml(item.nome)}</strong>
+      ${item.grupoCombo ? `<span class="kanban-card__item-detail">Combo: ${Utils.escapeHtml(item.grupoCombo)}</span>` : ''}
+      ${details.map(detail => `<span class="kanban-card__item-detail">${Utils.escapeHtml(detail)}</span>`).join('')}
+      ${note ? `<span class="kanban-card__item-note">Obs. do item: ${Utils.escapeHtml(note)}</span>` : ''}
+    </li>`;
+  },
+
   _renderCard(p) {
     const elapsed    = this._elapsed(p.dataCriacao);
-    const resumo     = p.itens.map(i => `${i.qty}× ${i.nome}`).join(', ');
+    const fulfillment = p.fulfillmentType === 'entrega' ? 'Entrega' : p.fulfillmentType === 'retirada' ? 'Retirada' : '';
     const next       = nextStatus(p.status,p);
     const nextLabel  = next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status) ? 'Aceitar e imprimir' : `→ ${next || ''}`;
 
@@ -165,8 +193,9 @@ const ProducaoModule = {
           <strong>#${p.numeroPedido} — ${Utils.escapeHtml(p.clienteNome || 'Balcão')}</strong>
           <span class="kanban-card__elapsed">${elapsed}</span>
         </div>
-        <div class="kanban-card__items">${Utils.escapeHtml(resumo)}</div>
-        ${p.observacoes ? `<div class="kanban-card__obs">⚑ ${Utils.escapeHtml(p.observacoes)}</div>` : ''}
+        ${fulfillment ? `<span class="kanban-card__fulfillment">${fulfillment}</span>` : ''}
+        <ul class="kanban-card__items">${p.itens.map(item => this._renderItem(item)).join('')}</ul>
+        ${p.observacoes ? `<div class="kanban-card__obs">Obs. do pedido: ${Utils.escapeHtml(p.observacoes)}</div>` : ''}
         <div class="kanban-card__footer">
           <span class="kanban-card__total">${Utils.currency(p.total)}</span>
           ${this._canWrite && next
