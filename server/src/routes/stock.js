@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { requirePermission } from '../middleware/auth.js';
 import { convertQuantity } from '../domain/orders.js';
 
 const movementSchema = z.object({
+  requestKey: z.uuid().optional(),
   tipo: z.enum(['entrada', 'saída', 'saida', 'ajuste', 'perda']),
   ingredienteId: z.string().min(1).max(100),
   quantidade: z.number().positive(),
@@ -58,10 +59,33 @@ export default async function stockRoutes(app) {
     if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: parsed.error.flatten() });
     const data = parsed.data;
     const tipo = data.tipo === 'saida' ? 'saída' : data.tipo;
+    const { requestKey, ...movementInput } = data;
+    const actor = request.user.id;
+    const requestHash = requestKey
+      ? createHash('sha256').update(JSON.stringify({ ...movementInput, tipo })).digest('hex')
+      : null;
 
     const client = await app.db.connect();
     try {
       await client.query('BEGIN');
+      if (requestKey) {
+        const claim = await client.query(`
+          INSERT INTO stock_movement_requests(user_id, request_key, request_hash)
+          VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING request_key
+        `, [actor, requestKey, requestHash]);
+        if (!claim.rowCount) {
+          const { rows: [previous] } = await client.query(`
+            SELECT request_hash,movement_id FROM stock_movement_requests
+            WHERE user_id=$1 AND request_key=$2
+          `, [actor, requestKey]);
+          const existing = previous?.request_hash === requestHash && previous.movement_id
+            ? await fetchMovement(client, previous.movement_id)
+            : null;
+          await client.query('COMMIT');
+          if (!existing) return reply.code(409).send({ error: 'stock_request_conflict' });
+          return reply.code(200).send({ data: existing });
+        }
+      }
       const ingredient = await client.query('SELECT * FROM ingredients WHERE id=$1 AND active=true FOR UPDATE', [data.ingredienteId]);
       if (!ingredient.rowCount) {
         await client.query('ROLLBACK');
@@ -92,8 +116,12 @@ export default async function stockRoutes(app) {
         data.motivo || tipo,
         data.referencia || '',
         data.data,
-        request.user.id,
+        actor,
       ]);
+      if (requestKey) {
+        await client.query('UPDATE stock_movement_requests SET movement_id=$3 WHERE user_id=$1 AND request_key=$2',
+          [actor, requestKey, id]);
+      }
       const movement = await fetchMovement(client, id);
       await client.query('COMMIT');
       return reply.code(201).send({ data: movement });

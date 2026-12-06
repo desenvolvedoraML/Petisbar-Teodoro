@@ -53,7 +53,7 @@ test('Production cards identify explicit pickup without assuming fulfillment on 
 test('Production page loads the updated styles and module', () => {
   const page = readFrontend('pages/producao.html');
   assert.match(page, /pedidos\.css\?v=20261206-1/);
-  assert.match(page, /modules\/producao\.js\?v=20261206-2/);
+  assert.match(page, /modules\/producao\.js\?v=20261206-3/);
 });
 
 

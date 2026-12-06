@@ -7,6 +7,7 @@ import { reserveOrderStock } from '../services/order-stock-reservations.js';
 import { hashToken, optionalCustomerAuthenticate } from '../middleware/customer-auth.js';
 import { storefrontAcceptance } from '../services/storefront-hours.js';
 import { sendCustomerEmail } from '../services/customer-email.js';
+import { publicPixState } from '../services/public-pix-state.js';
 import { withSellableProductStock } from '../services/product-stock.js';
 
 const optionSchema = z.record(z.string().regex(/^[a-z][a-zA-Z0-9_-]{0,39}$/),z.unknown()).default({});
@@ -42,6 +43,14 @@ function deliveryForPostalCode(value, settings) {
   const estimatedCost = Number(zone.valor);
   return Number.isFinite(estimatedCost) && estimatedCost >= 0 ? { fee: 0, zone: String(zone.nome || zone.prefixo) } : null;
 }
+export async function redeemableLoyaltyBalance(client, accountId) {
+  const setting = await client.query('SELECT active FROM loyalty_settings WHERE id=true FOR SHARE');
+  if (setting.rows[0]?.active !== true) return null;
+  const { rows } = await client.query(`SELECT COALESCE(SUM(CASE WHEN entry_type IN ('credito','ajuste') THEN amount ELSE -amount END),0) AS balance
+    FROM cashback_ledger WHERE customer_account_id=$1 AND (expires_at IS NULL OR expires_at>now())`, [accountId]);
+  return Math.max(0, Number(rows[0]?.balance || 0));
+}
+
 async function findCoupon(db, code, lock = false) {
   const { rows } = await db.query(`SELECT id,code,discount_percent,discount_amount,max_discount,max_uses,first_order_only FROM coupons WHERE upper(code)=upper($1) AND active=true AND (starts_at IS NULL OR starts_at<=now()) AND (ends_at IS NULL OR ends_at>=now()) ${lock ? 'FOR UPDATE' : ''}`, [code]);
   return rows[0] || null;
@@ -192,9 +201,12 @@ export default async function publicOrderRoutes(app) {
       let loyaltyDiscount=0;
       if(input.useLoyalty && request.customer?.id){
         await client.query('SELECT pg_advisory_xact_lock(71652202)');
-        const loyalty=await client.query(`SELECT COALESCE(SUM(CASE WHEN entry_type IN ('credito','ajuste') THEN amount ELSE -amount END),0) AS balance
-          FROM cashback_ledger WHERE customer_account_id=$1 AND (expires_at IS NULL OR expires_at>now())`,[request.customer.id]);
-        loyaltyDiscount=roundMoney(Math.min(Math.max(0,Number(loyalty.rows[0]?.balance||0)),Math.max(0,priced.subtotal-discountBeforeLoyalty)));
+        const balance = await redeemableLoyaltyBalance(client, request.customer.id);
+        if (balance === null) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: 'loyalty_unavailable' });
+        }
+        loyaltyDiscount=roundMoney(Math.min(balance,Math.max(0,priced.subtotal-discountBeforeLoyalty)));
       }
       const discount=roundMoney(discountBeforeLoyalty+loyaltyDiscount);
       let deliveryFee=0;
@@ -254,9 +266,10 @@ export default async function publicOrderRoutes(app) {
   });
 
   app.get('/public/orders/track/:token', {config:{rateLimit:{max:30,timeWindow:'1 minute'}}}, async (request,reply) => {
+    reply.header('Cache-Control','no-store');
     const token=String(request.params.token||'');
     if(!/^[a-f0-9]{32,128}$/i.test(token))return reply.code(404).send({error:'tracking_not_found'});
-    const result=await app.db.query(`SELECT o.id,o.order_number,o.status,o.created_at,o.subtotal,o.delivery_fee,o.discount,o.total,o.payment_method,o.fulfillment_type,ot.id AS token_id FROM order_tracking_tokens ot JOIN orders o ON o.id=ot.order_id WHERE ot.token_hash=$1 AND ot.revoked_at IS NULL AND ot.expires_at>now()`,[hashToken(token)]);
+    const result=await app.db.query(`SELECT o.id,o.order_number,o.status,o.created_at,o.subtotal,o.delivery_fee,o.discount,o.total,o.payment_method,o.fulfillment_type,ot.id AS token_id,p.status AS pix_status FROM order_tracking_tokens ot JOIN orders o ON o.id=ot.order_id LEFT JOIN order_payments p ON p.order_id=o.id AND o.payment_method='Pix' WHERE ot.token_hash=$1 AND ot.revoked_at IS NULL AND ot.expires_at>now()`,[hashToken(token)]);
     if(!result.rowCount)return reply.code(404).send({error:'tracking_not_found'});
     const order=result.rows[0];
     await app.db.query('UPDATE order_tracking_tokens SET last_used_at=now() WHERE id=$1',[order.token_id]);
@@ -264,7 +277,7 @@ export default async function publicOrderRoutes(app) {
       app.db.query('SELECT name,quantity,unit_price,subtotal,options FROM order_items WHERE order_id=$1 ORDER BY id',[order.id]),
       app.db.query('SELECT status,previous_status,created_at FROM order_status_history WHERE order_id=$1 ORDER BY created_at,id',[order.id]),
     ]);
-    delete order.token_id;
-    return {data:{...order,items:items.rows,history:history.rows}};
+    const {token_id,pix_status,...publicOrder}=order;
+    return {data:{...publicOrder,pixState:publicPixState(publicOrder,{status:pix_status}),items:items.rows,history:history.rows}};
   });
 }

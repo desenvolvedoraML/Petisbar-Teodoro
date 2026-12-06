@@ -30,17 +30,30 @@ const DocumentosModule = {
     return data.sort((a, b) => (b.dataCadastro || '').localeCompare(a.dataCadastro || ''));
   },
 
+  _dateWindow(now = new Date(), days = 30) {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+    const date = Object.fromEntries(parts.filter(p => p.type !== 'literal').map(p => [p.type, p.value]));
+    const today = `${date.year}-${date.month}-${date.day}`;
+    const end = new Date(`${today}T00:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + days);
+    return { today, end: end.toISOString().slice(0, 10) };
+  },
+
+  _renderList() {
+    const list = document.getElementById('doc-list');
+    if (!list) return;
+    const { today, end } = this._dateWindow();
+    const data = this._filtered();
+    list.innerHTML = data.length ? data.map(d => this._card(d, today, end)).join('') : '<div class="empty-state"><p>Nenhum documento encontrado.</p></div>';
+  },
+
   _render() {
     const el = document.getElementById('documentos-content');
     if (!el) return;
     const todos = this._all();
-    const hoje  = new Date().toISOString().slice(0, 10);
-    const limit = new Date(); limit.setDate(limit.getDate() + 30);
-    const limStr= limit.toISOString().slice(0, 10);
+    const { today: hoje, end: limStr } = this._dateWindow();
     const vencendo = todos.filter(d => d.data && d.data >= hoje && d.data <= limStr).length;
     const vencidos  = todos.filter(d => d.data && d.data < hoje).length;
-    const data = this._filtered();
-
     el.innerHTML = `
       <div class="kpi-row" style="margin-bottom:var(--sp-5)">
         <article class="kpi-card">
@@ -69,11 +82,9 @@ const DocumentosModule = {
         <button class="btn btn-primary" id="btn-novo-doc">+ Adicionar</button>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:var(--sp-3)">
-        ${data.length ? data.map(d => this._card(d, hoje, limStr)).join('') :
-          '<div class="empty-state"><p>Nenhum documento encontrado.</p></div>'}
-      </div>
+      <div id="doc-list" style="display:flex;flex-direction:column;gap:var(--sp-3)"></div>
     `;
+    this._renderList();
   },
 
   _card(d, hoje, limStr) {
@@ -134,10 +145,10 @@ const DocumentosModule = {
     };
 
     const busca = el.querySelector('#doc-busca');
-    if (busca) busca.addEventListener('input', e => { this._busca = e.target.value; this._render(); this._bindEvents(); });
+    if (busca) busca.addEventListener('input', e => { this._busca = e.target.value; this._renderList(); });
 
     const cat = el.querySelector('#doc-cat');
-    if (cat) cat.addEventListener('change', e => { this._filtroCategoria = e.target.value; this._render(); this._bindEvents(); });
+    if (cat) cat.addEventListener('change', e => { this._filtroCategoria = e.target.value; this._renderList(); });
   },
 
   _openForm(id) {
@@ -208,9 +219,7 @@ const DocumentosModule = {
   },
 
   _verificarVencimentos() {
-    const hoje = new Date().toISOString().slice(0, 10);
-    const lim  = new Date(); lim.setDate(lim.getDate() + 7);
-    const limStr = lim.toISOString().slice(0, 10);
+    const { today: hoje, end: limStr } = this._dateWindow(new Date(), 7);
     const urgentes = this._all().filter(d => d.data && d.data >= hoje && d.data <= limStr);
     if (urgentes.length > 0 && typeof EventBus !== 'undefined') {
       EventBus.emit('documentos.vencendo', { documentos: urgentes.map(d => d.titulo) });

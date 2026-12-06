@@ -1,1 +1,32 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acompanhar pedido — Petisbar Teodoro</title><link rel="stylesheet" href="../css/cardapio.css?v=20261008-5"></head><body><main class="store-main" style="max-width:760px"><a href="../cardapio.html">← Voltar ao cardápio</a><h1>Acompanhar pedido</h1><p>Informe o código de acompanhamento recebido após o pedido.</p><form id="track-form" class="checkout-form"><label>Código de acompanhamento<input id="track-token" required minlength="32" autocomplete="off"></label><button class="checkout-button" type="submit">Consultar pedido</button></form><section id="track-result" class="store-panel hidden" aria-live="polite"></section></main><script type="module" src="../js/pedido.js?v=20261008-5"></script></body></html>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Acompanhar pedido — Petisbar Teodoro</title>
+  <link rel="stylesheet" href="../css/cardapio.css?v=20261206-pix-1">
+</head>
+<body>
+  <main class="store-main" style="max-width:760px">
+    <a href="../cardapio.html">← Voltar ao cardápio</a>
+    <h1>Acompanhar pedido</h1>
+    <p>Informe o código de acompanhamento recebido após o pedido.</p>
+    <form id="track-form" class="checkout-form">
+      <label>Código de acompanhamento<input id="track-token" required minlength="32" maxlength="128" autocomplete="off"></label>
+      <button class="checkout-button" type="submit">Consultar pedido</button>
+    </form>
+    <section id="track-result" class="store-panel hidden" aria-live="polite"></section>
+    <section id="track-pix" class="store-panel track-pix hidden" aria-labelledby="track-pix-title">
+      <h2 id="track-pix-title">Pagamento Pix</h2>
+      <p id="track-pix-message" role="status"></p>
+      <img id="track-pix-qr" class="hidden" alt="QR Code do pagamento Pix">
+      <label id="track-pix-code-label" class="hidden">Pix copia e cola<input id="track-pix-code" readonly></label>
+      <button id="track-pix-copy" type="button" class="hidden">Copiar código Pix</button>
+      <a id="track-pix-ticket" target="_blank" rel="noopener noreferrer" class="hidden">Abrir pagamento</a>
+      <button id="track-pix-load" type="button" class="checkout-button hidden">Mostrar Pix</button>
+    </section>
+  </main>
+  <script type="module" src="../js/pedido.js?v=20261206-pix-1"></script>
+</body>
+</html>
