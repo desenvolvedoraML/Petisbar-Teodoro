@@ -144,3 +144,41 @@ test('dashboard route omits financial and stock figures when permissions are abs
   assert.equal(owner.data.finance.profit,70);
   assert.equal(owner.data.finance.cmv,20);
 });
+
+const code = file("js/modules/operacao-servidor.js");
+test('cash UI opens, posts supply/withdrawal and closes through intended routes', async () => {
+let modal;const requests=[];let id=0;
+const module=runInNewContext(code+'\nOperacaoModule;',{
+  OperacaoModule:{},Utils:{escapeHtml:String},crypto:{randomUUID:()=>`fixture-${++id}`},
+  UI:{openModal:x=>{modal=x},closeModal(){},toast(){}},
+  API:{isServerMode:()=>true,_request:async(path,options)=>{requests.push([path,JSON.parse(options.body)]);return {};}}
+});
+module._data={cash:[],expected:70};module._load=async()=>{};
+const action=(op)=>module._action({dataset:{op}});
+await action('cash-open');await modal.onConfirm({amount:'10.00'});
+module._data.cash=[{id:'session',closed_at:null}];
+await action('cash-entry');await modal.onConfirm({amount:'30.00',reason:'teste'});
+await action('cash-exit');await modal.onConfirm({amount:'15.00',reason:'volta'});
+await action('cash-close');await modal.onConfirm({amount:'65.00'});
+assert.deepEqual(requests,[
+['/operations/cash/open',{id:'fixture-1',amount:10}],
+['/operations/cash/session/movements',{amount:30,reason:'teste',id:'fixture-2',type:'entrada'}],
+['/operations/cash/session/movements',{amount:15,reason:'volta',id:'fixture-3',type:'saida'}],
+['/operations/cash/session/close',{amount:65}]
+]);
+});
+test('cash movement retry following ambiguous network response does not change movement id',async()=>{
+let modal,id=0;const requests=[];
+const module=runInNewContext(code+'\nOperacaoModule;',{
+ OperacaoModule:{},Utils:{escapeHtml:String},crypto:{randomUUID:()=>`fixture-${++id}`},
+ UI:{openModal:x=>{modal=x},closeModal(){},toast(){}},
+ API:{isServerMode:()=>true,_request:async(path,options)=>{requests.push(JSON.parse(options.body));if(requests.length===1)throw new Error('no response');return {};}}
+});
+module._data={cash:[{id:'session',closed_at:null}]};module._load=async()=>{};
+await module._action({dataset:{op:'cash-entry'}});
+await modal.onConfirm({amount:'20',reason:'teste'});await modal.onConfirm({amount:'20.00',reason:' teste '});
+assert.equal(requests[0].id,requests[1].id);
+await module._action({dataset:{op:'cash-entry'}});
+await modal.onConfirm({amount:'20.00',reason:'teste'});
+assert.notEqual(requests[1].id,requests[2].id);
+});
