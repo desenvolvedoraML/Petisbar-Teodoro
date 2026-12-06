@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateDeliveryRoutes, normalizeArea } from '../src/domain/delivery-routing.js';
+import { allocateDeliveryRoutes, normalizeArea, orderNumberFromBarcode } from '../src/domain/delivery-routing.js';
 
 test('normaliza bairro como área canônica e remove acentos da chave', () => {
   assert.deepEqual(normalizeArea({ district: 'São Cristóvão', city: 'Rio de Janeiro' }), {
@@ -30,4 +30,14 @@ test('mantém pedidos pendentes quando não há motoboy disponível', () => {
   const result = allocateDeliveryRoutes({ orders: [{ id: 'o1', deliveryAddress: { district: 'Centro' } }], drivers: [] });
   assert.equal(result.routes.length, 0);
   assert.equal(result.unassigned[0].id, 'o1');
+});
+
+test('validates EAN-13 checksum without breaking typed dispatch numbers', () => {
+  assert.equal(orderNumberFromBarcode('0000000001236'), 123);
+  assert.equal(orderNumberFromBarcode('0000000001237'), null);
+  assert.equal(orderNumberFromBarcode('PB-000123'), 123);
+  assert.equal(orderNumberFromBarcode(' 123 '), 123);
+  assert.equal(orderNumberFromBarcode('7'), 7);
+  assert.equal(orderNumberFromBarcode('0000000000000'), null);
+  assert.equal(orderNumberFromBarcode('PB-0000000001236'), null);
 });

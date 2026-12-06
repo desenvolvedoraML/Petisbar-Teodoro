@@ -147,10 +147,13 @@ const PedidosModule = {
   _renderRow(p) {
     const slug = this._statusSlug(p.status);
     const next = nextStatus(p.status,p);
-    const resumo = p.itens.map(i => `${i.grupoCombo?`${i.grupoCombo}: `:''}${i.nome}${Object.keys(i.options||{}).length?` (${Object.values(i.options).flat().filter(Boolean).join(', ')})`:''} ×${i.qty}`).join(', ');
+    const resumo = p.itens.map(item => {
+      const details = OrderPrinter.optionSummary(item.options);
+      return `${item.grupoCombo ? `${item.grupoCombo}: ` : ''}${item.nome}${details ? ` (${details})` : ''} ×${item.qty}`;
+    }).join(', ');
     const resumoCurt = resumo.length > 35 ? resumo.slice(0, 35) + '…' : resumo;
     const canCancel = !['Cancelado', 'Entregue', 'Concluído'].includes(p.status);
-    const nextLabel = next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status) ? 'Aceitar e imprimir' : `→ ${next || ''}`;
+    const nextLabel = this._serverMode && next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status) ? 'Aceitar e imprimir' : `→ ${next || ''}`;
 
     return `
       <tr data-id="${p.id}">
@@ -212,7 +215,7 @@ const PedidosModule = {
     const pedido = this._pedidos().find(p => p.id === pedidoId);
     if (!pedido) return;
     const novo = nextStatus(pedido.status,pedido);
-    if (novo) this._mudarStatus(pedidoId, novo, novo === 'Em Produção' && typeof OrderPrinter !== 'undefined' ? OrderPrinter.prepare() : null);
+    if (novo) this._mudarStatus(pedidoId, novo, this._serverMode && novo === 'Em Produção' && typeof OrderPrinter !== 'undefined' ? OrderPrinter.prepare() : null);
   },
 
   async _mudarStatus(pedidoId, novoStatus, printWindow = null) {
@@ -227,7 +230,7 @@ const PedidosModule = {
         if (index >= 0) this._serverOrders[index] = this._mapServerOrder(updated);
         if (updated.printTicket && typeof OrderPrinter !== 'undefined') {
           OrderPrinter.print(updated.printTicket, printWindow);
-        }
+        } else printWindow?.close?.();
         UI.toast(`Pedido #${pedido.numeroPedido} → ${novoStatus}`, 'success');
         this._render();
       } catch (error) {

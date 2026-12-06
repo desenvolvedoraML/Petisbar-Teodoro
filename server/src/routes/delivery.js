@@ -1,20 +1,12 @@
 import { z } from 'zod';
 import { requirePermission } from '../middleware/auth.js';
-import { allocateDeliveryRoutes } from '../domain/delivery-routing.js';
+import { allocateDeliveryRoutes, orderNumberFromBarcode } from '../domain/delivery-routing.js';
 import { transitionOrderStatus } from '../services/order-effects.js';
 
 const fail = (code, statusCode = 409, details) => Object.assign(new Error(code), { code, statusCode, details });
-const scanSchema = z.object({ barcode: z.string().trim().min(3).max(80) });
+const scanSchema = z.object({ barcode: z.string().trim().min(1).max(80) });
 const routeStatusSchema = z.object({ status: z.enum(['confirmada', 'em_rota', 'cancelada']) });
 const routeIdSchema = z.string().uuid();
-
-function orderNumberFromBarcode(value) {
-  const normalized = String(value || '').trim().toUpperCase().replace(/\s+/g, '');
-  const match = normalized.match(/^PB-?(\d{1,12})$/) || normalized.match(/^(\d{1,13})$/);
-  if (!match) return null;
-  const digits = match[1];
-  return Number(digits.length === 13 ? digits.slice(0, 12) : digits);
-}
 
 async function readRoutes(db) {
   const [routes, pending] = await Promise.all([
