@@ -81,7 +81,7 @@ const RelatoriosModule = {
     const lucro     = receita - despesas;
 
     // Group by day
-    const porDia = {};
+    const porDia = Object.create(null);
     for (const f of data.filter(f2 => f2.type === 'Entrada' && f2.category === 'Vendas')) {
       const d = f.date || 'S/D';
       if (!porDia[d]) porDia[d] = 0;
@@ -147,7 +147,7 @@ const RelatoriosModule = {
         </div>
       ` : '<div class="empty-state"><p>Nenhum dado de venda no período.</p></div>'}
       ${this._serverMode && (this._data?.promotionPerformance || []).length ? `
-        <h3 style="margin:var(--sp-5) 0 var(--sp-3)">Promoções concluídas</h3>
+        <h3 style="margin:var(--sp-5) 0 var(--sp-3)">Promoções concluídas · histórico completo</h3>
         <div class="table-wrap"><table class="data-table"><thead><tr><th>Promoção</th><th>Tipo</th><th>Pedidos</th><th>Vendas com promoção</th><th>Descontos</th></tr></thead><tbody>
           ${this._data.promotionPerformance.map(p=>`<tr><td>${Utils.escapeHtml(p.name)} <small>${Utils.escapeHtml(p.code)}</small></td><td>${Utils.escapeHtml(p.ruleType)}</td><td>${p.orders}</td><td>${Utils.currency(p.promotedSales)}</td><td>${Utils.currency(p.discount)}</td></tr>`).join('')}
         </tbody></table></div>` : ''}
@@ -335,15 +335,16 @@ const RelatoriosModule = {
 
   _bindEvents() {
     const el = document.getElementById('relatorios-content');
-    if (!el) return;
+    if (!el || el.dataset.reportEventsBound === 'true') return;
+    el.dataset.reportEventsBound = 'true';
 
     el.addEventListener('click', e => {
       const tab = e.target.closest('[data-rel-tab]');
-      if (tab) { this._tab = tab.dataset.relTab; this._render(); this._bindEvents(); return; }
+      if (tab) { this._tab = tab.dataset.relTab; this._render(); return; }
     });
 
     el.addEventListener('change', e => {
-      if (e.target.id === 'rel-periodo') { this._periodo = e.target.value; this._render(); this._bindEvents(); }
+      if (e.target.id === 'rel-periodo') { this._periodo = e.target.value; this._render(); }
     });
   },
 };
