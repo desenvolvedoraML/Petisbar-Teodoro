@@ -253,21 +253,9 @@ const ComprasModule = {
             : action === 'receber' ? 'Recebido'
               : compra.status;
       if (action === 'cancelar' && String(compra.tipo).toLowerCase() !== 'automatico' && !confirm('Cancelar este pedido?')) return;
+      let updated;
       try {
-        const updated = await API.updateServerPurchaseStatus(id, nextStatus);
-        const idx = this._compras.findIndex(c => c.id === id);
-        if (idx >= 0) this._compras[idx] = updated;
-        if (nextStatus === 'Recebido') {
-          const [ingredientes, finance] = await Promise.all([
-            API.getServerIngredients(),
-            API.getServerFinanceEntries().catch(() => null),
-          ]);
-          this._ingredientes = ingredientes;
-          void finance;
-        }
-        UI.toast(nextStatus === 'Recebido' ? 'NF aprovada. Compra lançada: estoque, custo e financeiro atualizados.' : `Compra marcada como ${nextStatus}.`, 'success');
-        this._render();
-        this._bindEvents();
+        updated = await API.updateServerPurchaseStatus(id, nextStatus);
       } catch (error) {
         const message = error.code === 'received_purchase_locked'
           ? 'Compra recebida não pode voltar status.'
@@ -275,6 +263,23 @@ const ComprasModule = {
             ? (error.message || 'Há um item com unidade incompatível; revise o peso/volume do item.')
             : 'Não foi possível atualizar a compra.';
         UI.toast(message, 'danger');
+        return;
+      }
+      const idx = this._compras.findIndex(c => c.id === id);
+      if (idx >= 0) this._compras[idx] = updated;
+      UI.toast(nextStatus === 'Recebido'
+        ? (importedReceipt ? 'NF aprovada. Compra recebida.' : 'Compra recebida.')
+        : `Compra marcada como ${nextStatus}.`, 'success');
+      this._render();
+      this._bindEvents();
+      if (nextStatus === 'Recebido') {
+        try {
+          this._ingredientes = await API.getServerIngredients();
+          this._render();
+          this._bindEvents();
+        } catch {
+          UI.toast('A compra foi recebida, mas a lista de insumos não sincronizou. Atualize a página para conferir.', 'warning');
+        }
       }
       return;
     }

@@ -56,3 +56,29 @@ export function allocateDeliveryRoutes({ orders = [], drivers = [] } = {}) {
     unassigned: orders.filter(order => !assigned.has(order.orderId || order.id)),
   };
 }
+
+/** Read a typed order number, PB- number, or validated EAN-13 printed on a comanda. */
+export function orderNumberFromBarcode(value) {
+  const normalized = String(value || '').trim().toUpperCase().replace(/\s+/g, '');
+  const manual = normalized.match(/^(?:PB-?)?(\d{1,12})$/);
+  if (manual) return Number(manual[1]) || null;
+  if (!/^\d{13}$/.test(normalized)) return null;
+
+  const payload = normalized.slice(0, 12);
+  const sum = [...payload].reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 3 : 1), 0);
+  const checkDigit = (10 - sum % 10) % 10;
+  if (checkDigit !== Number(normalized[12])) return null;
+  return Number(payload) || null;
+}
+
+const deliveryRouteTransitions = new Map([
+  ['rascunho', ['confirmada', 'cancelada']],
+  ['confirmada', ['em_rota', 'cancelada']],
+  ['em_rota', []],
+  ['cancelada', []],
+]);
+
+export function canTransitionDeliveryRoute(current, next) {
+  if (!deliveryRouteTransitions.has(current)) return false;
+  return current === next || deliveryRouteTransitions.get(current).includes(next);
+}

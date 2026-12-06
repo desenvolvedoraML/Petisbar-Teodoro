@@ -11,8 +11,20 @@ if(API.isServerMode())Object.assign(OperacaoModule,{
     catch{document.getElementById('operation-content').textContent='Não foi possível carregar a operação. Atualize a página para tentar novamente.';}
   },
   _field(name,label,type='text',value=''){return `<label class="form-group"><span class="form-label">${Utils.escapeHtml(label)}</span><input class="form-input" name="${name}" type="${type}" value="${Utils.escapeHtml(value)}" ${type==='number'?'min="0" step="0.01"':''} required></label>`;},
-  _form(title,fields,path,method='POST',convert=x=>x){UI.openModal({title,body:`<form>${fields}</form>`,onConfirm:async data=>{
-    try{await API._request(path,{method,body:JSON.stringify(convert(data))});UI.closeModal();await this._load();UI.toast('Salvo no servidor.');}
+  _form(title,fields,path,method='POST',convert=x=>x,idempotent=false){
+    const requestIds = new Map();
+    UI.openModal({title,body:`<form>${fields}</form>`,onConfirm:async data=>{
+    try {
+      const payload = convert(data);
+      if (idempotent) {
+        const key = JSON.stringify(payload);
+        if (!requestIds.has(key)) requestIds.set(key, crypto.randomUUID());
+        payload.id = requestIds.get(key);
+      }
+      await API._request(path,{method,body:JSON.stringify(payload)});
+      requestIds.clear();
+      UI.closeModal();await this._load();UI.toast('Salvo no servidor.');
+    }
     catch(e){UI.toast(({cash_already_open:'Já existe um caixa aberto.',cash_closed:'Este caixa já foi fechado.',table_already_exists:'Essa mesa já está cadastrada.'})[e.code]||'Não foi possível salvar. Confira os dados.','danger');}
   }});},
   _render(){
@@ -39,9 +51,9 @@ if(API.isServerMode())Object.assign(OperacaoModule,{
   },
   async _action(b){
     if(this._busy)return;const a=b.dataset.op,d=this._data,s=d.cash.find(s=>!s.closed_at);
-    if(a==='cash-open')return this._form('Abrir caixa',this._field('amount','Fundo inicial (R$)','number',0),'/operations/cash/open','POST',x=>({id:crypto.randomUUID(),amount:Number(x.amount)}));
+    if(a==='cash-open')return this._form('Abrir caixa',this._field('amount','Fundo inicial (R$)','number',0),'/operations/cash/open','POST',x=>({amount:Number(x.amount)}),true);
     if(a==='cash-close')return this._form('Fechar caixa',this._field('amount','Valor contado em dinheiro (R$)','number',d.expected),`/operations/cash/${s.id}/close`,'POST',x=>({amount:Number(x.amount)}));
-    if(a==='cash-entry'||a==='cash-exit')return this._form(a==='cash-entry'?'Suprimento':'Sangria',this._field('amount','Valor (R$)','number')+this._field('reason','Motivo'),`/operations/cash/${s.id}/movements`,'POST',x=>({...x,id:crypto.randomUUID(),type:a==='cash-entry'?'entrada':'saida',amount:Number(x.amount)}));
+    if(a==='cash-entry'||a==='cash-exit')return this._form(a==='cash-entry'?'Suprimento':'Sangria',this._field('amount','Valor (R$)','number')+this._field('reason','Motivo'),`/operations/cash/${s.id}/movements`,'POST',x=>({type:a==='cash-entry'?'entrada':'saida',amount:Number(x.amount),reason:String(x.reason||'').trim()}),true);
     if(a==='table-add')return this._form('Cadastrar mesa',this._field('number','Número ou nome da mesa'),'/operations/tables');
     if(a==='driver-add')return this._form('Novo entregador',this._field('name','Nome')+this._field('phone','Telefone')+this._field('vehicle','Veículo'),'/operations/drivers');
     if(a==='table-copy'){await navigator.clipboard.writeText(new URL(`../cardapio.html?mesa=${encodeURIComponent(d.tables.find(t=>t.id===b.dataset.id).table_number)}`,location.href).href);UI.toast('Link copiado.');return;}

@@ -11,6 +11,7 @@ const FinanceiroModule = {
   _serverMode: false,
   _canWrite: true,
   _entries: [],
+  _saving: false,
 
   async init() {
     this._serverMode = API.isServerMode();
@@ -38,8 +39,11 @@ const FinanceiroModule = {
     const d   = finance.filter(f => String(f.date || '').startsWith(mes));
     const rec = d.filter(f => f.type === 'Entrada').reduce((s, f) => s + (f.value || 0), 0);
     const des = d.filter(f => f.type === 'Saída').reduce((s, f) => s + Math.abs(f.value || 0), 0);
-    const cmv = d.filter(f => f.category === 'CMV').reduce((s, f) => s + Math.abs(f.value || 0), 0);
-    return { rec, des, lucro: rec - des, cmvPct: rec > 0 ? ((cmv / rec) * 100).toFixed(1) : '0.0' };
+    const cmv = d.reduce((s, f) => s + (f.category === 'CMV' && f.type === 'Saída' ? Math.abs(f.value || 0)
+      : f.category === 'Estorno de CMV' && f.type === 'Entrada' ? -Math.abs(f.value || 0) : 0), 0);
+    const netSales = d.reduce((s, f) => s + (f.category === 'Vendas' && f.type === 'Entrada' ? Math.abs(f.value || 0)
+      : f.category === 'Estorno de vendas' && f.type === 'Saída' ? -Math.abs(f.value || 0) : 0), 0);
+    return { rec, des, lucro: rec - des, cmvPct: netSales > 0 ? ((cmv / netSales) * 100).toFixed(1) : null };
   },
 
   _render() {
@@ -47,6 +51,7 @@ const FinanceiroModule = {
     if (!el) return;
     const finance = this._getFinance();
     const { rec, des, lucro, cmvPct } = this._kpis(finance);
+    const cmvMeta = Number(Stores.config.get().metas?.cmvMeta ?? 35);
 
     el.innerHTML = `
       <div class="kpi-row" style="margin-bottom:var(--sp-5)">
@@ -65,10 +70,10 @@ const FinanceiroModule = {
           <strong class="kpi-card__value">${Utils.currency(lucro)}</strong>
           <small class="kpi-card__sub">entradas menos saídas; não é lucro contábil</small>
         </article>
-        <article class="kpi-card ${parseFloat(cmvPct) > 35 ? 'kpi-card--warn' : 'kpi-card--ok'}">
+        <article class="kpi-card ${Number(cmvPct) > cmvMeta ? 'kpi-card--warn' : cmvPct === null ? '' : 'kpi-card--ok'}">
           <span class="kpi-card__label">CMV</span>
-          <strong class="kpi-card__value">${cmvPct}%</strong>
-          <small class="kpi-card__sub">meta 35%</small>
+          <strong class="kpi-card__value">${cmvPct === null ? '—' : `${cmvPct}%`}</strong>
+          <small class="kpi-card__sub">${cmvPct === null ? 'sem vendas líquidas no mês' : `meta ${cmvMeta}% · sobre vendas líquidas`}</small>
         </article>
       </div>
 
@@ -105,7 +110,7 @@ const FinanceiroModule = {
         </select>
         <select class="form-input toolbar-filter" id="fin-cat">
           <option value="todos">Todas as categorias</option>
-          ${cats.map(c => `<option value="${c}" ${this._filtroCategoria === c ? 'selected' : ''}>${Utils.escapeHtml(c)}</option>`).join('')}
+          ${cats.map(c => `<option value="${Utils.escapeHtml(c)}" ${this._filtroCategoria === c ? 'selected' : ''}>${Utils.escapeHtml(c)}</option>`).join('')}
         </select>
         <span style="flex:1"></span>
         ${this._canWrite ? '<button class="btn btn-primary" data-fin-tab="lancamento">+ Lançamento</button>' : ''}
@@ -155,7 +160,7 @@ const FinanceiroModule = {
   _renderDRE(finance) {
     const mes  = Utils.currentMonth();
     const data = finance.filter(f => String(f.date || '').startsWith(mes));
-    const groups = {};
+    const groups = Object.create(null);
     for (const f of data) {
       if (!groups[f.category]) groups[f.category] = { e: 0, s: 0 };
       if (f.type === 'Entrada') groups[f.category].e += (f.value || 0);
@@ -164,7 +169,7 @@ const FinanceiroModule = {
     const rec = data.filter(f => f.type === 'Entrada').reduce((s, f) => s + (f.value || 0), 0);
     const des = data.filter(f => f.type === 'Saída').reduce((s, f) => s + Math.abs(f.value || 0), 0);
     const luc = rec - des;
-    const mesLabel = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    const mesLabel = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
 
     return `
       <div style="max-width:600px">
@@ -227,7 +232,7 @@ const FinanceiroModule = {
             </div>
             <div class="form-group">
               <label class="form-label">Data</label>
-              <input type="date" class="form-input" id="lan-data" value="${new Date().toISOString().slice(0,10)}">
+              <input type="date" class="form-input" id="lan-data" value="${Utils.today()}">
             </div>
           </div>
           <div class="form-group">
@@ -278,6 +283,7 @@ const FinanceiroModule = {
   },
 
   async _salvar() {
+    if (!this._canWrite || this._saving) return;
     const tipo = document.getElementById('lan-tipo')?.value;
     const data = document.getElementById('lan-data')?.value;
     const desc = document.getElementById('lan-desc')?.value?.trim();
@@ -287,6 +293,9 @@ const FinanceiroModule = {
     if (!data || !desc || !val || val <= 0) { UI.toast('Preencha todos os campos.', 'error'); return; }
 
     if (this._serverMode) {
+      const button = document.getElementById('btn-salvar-lan');
+      this._saving = true;
+      if (button) button.disabled = true;
       try {
         const saved = await API.createServerFinanceEntry({ date: data, description: desc, category: cat, type: tipo, value: val });
         this._entries.unshift(saved);
@@ -296,6 +305,9 @@ const FinanceiroModule = {
         this._bindEvents();
       } catch {
         UI.toast('Não foi possível salvar o lançamento.', 'danger');
+      } finally {
+        this._saving = false;
+        if (button) button.disabled = false;
       }
       return;
     }

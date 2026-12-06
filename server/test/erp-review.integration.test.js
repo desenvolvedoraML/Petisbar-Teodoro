@@ -144,22 +144,42 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
     });
     await t.test('combo com substituição de refrigerante, orçamento e pedido usam o mesmo preço',async()=>{
       await call('PUT','/settings',{'storefront.allowOrdersWithoutStockForTesting':true});
+      // Fixture owns its products and rule. Migrations intentionally do not
+      // activate commercial presets, and a clean DB has no store catalog.
+      const secondPotato=`p2-${tag}`,soda=`soda-${tag}`,sodaPlus=`soda-plus-${tag}`;
+      await call('POST','/products',{id:secondPotato,nome:'Batata alternativa',categoria:'Teste',precoVenda:30,estoqueAtual:10},true,201);
+      await call('POST','/products',{id:sodaPlus,nome:'Refrigerante variante',categoria:'Teste',precoVenda:10,estoqueAtual:10},true,201);
+      const sodaFlavors=['coca-cola','guarana','sprite'];
+      await call('POST','/products',{id:soda,nome:'Refrigerante',categoria:'Teste',precoVenda:8,estoqueAtual:10,optionGroups:[
+        {key:'sodaFlavor',label:'Sabor',type:'radio',required:true,options:sodaFlavors.map((value,i)=>({
+          value,label:value,...(i===1?{priceMode:'replace',priceProductId:sodaPlus}:{})
+        }))}
+      ]},true,201);
+      const code='FIXTURE-'+randomUUID().slice(0,8).toUpperCase();
+      const created=(await call('POST','/promotions',{code,name:'Duas batatas e refrigerante de teste',ruleType:'combo',
+        discountPercent:5,cmvEstimatePercent:30,groups:[
+          {code:'batata',name:'Batatas',requiredQuantity:2,maxQuantity:2,products:[{productId:product},{productId:secondPotato}]},
+          {code:'refrigerante',name:'Refrigerante',requiredQuantity:1,maxQuantity:1,products:[{productId:soda}]},
+        ]},true,201)).data;
+      assert.equal((await call('PATCH',`/promotions/${created.id}/status`,{active:true})).data.active,true);
       const promotions=(await call('GET','/public/promotions',undefined,false)).data;
-      const promo=promotions.find(p=>p.code==='COMBO-BATATA-RECHEADA');assert.ok(promo);
+      const promo=promotions.find(p=>p.code===code);assert.ok(promo);
       assert.equal(promo.combo_price,null);assert.equal(Number(promo.discount_percent),5);
-      const selections=promo.groups.map(g=>({groupId:g.id,items:Array.from({length:g.requiredQuantity},()=>({productId:g.products[0].id,quantity:1,options:g.products[0].id==='p-ref001'?{sodaFlavor:'coca-cola'}:{}}))}));
-      const cart={items:[],combos:[{promotionId:promo.id,selections}]};
+      const sodaGroup=promo.groups.find(g=>g.code==='refrigerante');
+      const potatoGroup=promo.groups.find(g=>g.code==='batata');
+      const choose=(potato,sodaFlavor)=>[
+        {groupId:potatoGroup.id,items:[{productId:potato,quantity:2,options:{}}]},
+        {groupId:sodaGroup.id,items:[{productId:soda,quantity:1,options:{sodaFlavor}}]},
+      ];
+      const cart={items:[],combos:[{promotionId:promo.id,selections:choose(product,'coca-cola')}]};
       const quote=(await call('POST','/public/pricing/quote',cart,false)).data;
-      assert.equal(quote.totalAfterPromotions,Math.round((quote.subtotalNormal-Math.round((quote.subtotalNormal*.05+Number.EPSILON)*100)/100+Number.EPSILON)*100)/100);
-      const sodaGroup=promo.groups.find(g=>g.products.some(p=>p.id==='p-ref001'));
-      assert.ok(sodaGroup);const potatoGroups=promo.groups.filter(g=>g.id!==sodaGroup.id);assert.equal(potatoGroups.length,1);
-      const potatoGroup=potatoGroups[0];
-      for(const potato of potatoGroup.products.filter(p=>p.active))for(const sodaFlavor of ['coca-cola','guarana','sprite']){
-        const choices=[{groupId:potatoGroup.id,items:[{productId:potato.id,quantity:2,options:{}}]},
-          {groupId:sodaGroup.id,items:[{productId:'p-ref001',quantity:1,options:{sodaFlavor}}]}];
-        const priced=(await call('POST','/public/pricing/quote',{items:[],combos:[{promotionId:promo.id,selections:choices}]},false)).data;
+      assert.equal(quote.subtotalNormal,58);
+      assert.equal(quote.totalAfterPromotions,55.1);
+      for(const potato of [{id:product,price:25},{id:secondPotato,price:30}])for(const sodaFlavor of sodaFlavors){
+        const priced=(await call('POST','/public/pricing/quote',{items:[],combos:[{promotionId:promo.id,selections:choose(potato.id,sodaFlavor)}]},false)).data;
+        assert.equal(priced.subtotalNormal,2*potato.price+(sodaFlavor==='guarana'?10:8));
         assert.equal(priced.totalPromotionDiscount,Math.round((priced.subtotalNormal*.05+Number.EPSILON)*100)/100);
-        assert.ok(priced.totalAfterPromotions<priced.subtotalNormal,`${potato.name} / ${sodaFlavor}`);
+        assert.ok(priced.totalAfterPromotions<priced.subtotalNormal);
       }
       await call('PUT','/settings',{'storefront.isOpen':false});
       const payload={...publicOrder('Dinheiro'),...cart,expectedTestMode:true};

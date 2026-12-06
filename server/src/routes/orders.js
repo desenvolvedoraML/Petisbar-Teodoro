@@ -42,6 +42,16 @@ async function ensurePrintTicket(client, row, userId) {
   const saved = await client.query("SELECT payload FROM order_print_jobs WHERE order_id=$1 AND print_type='comanda'", [row.id]);
   return saved.rows[0]?.payload || payload;
 }
+const manualDeliveryAddressSchema = z.object({
+  street: z.string().trim().max(160).default(''),
+  number: z.string().trim().max(30).default(''),
+  district: z.string().trim().max(100).default(''),
+  city: z.string().trim().max(100).default(''),
+  postalCode: z.string().trim().regex(/^(?:\d{5}-?\d{3})?$/).default(''),
+  complement: z.string().trim().max(120).default(''),
+  reference: z.string().trim().max(180).default(''),
+});
+
 const createSchema = z.object({
   clientId: z.string().max(100).nullable().optional(),
   clientName: z.string().trim().min(1).max(120).default('Balcão'),
@@ -51,6 +61,8 @@ const createSchema = z.object({
   scheduledFor:z.string().datetime().nullable().optional(),
   deliveryFee: z.number().nonnegative().max(10000).default(0),
   fulfillmentType:z.enum(['retirada','entrega']).optional(),
+  deliveryAddress:manualDeliveryAddressSchema.optional(),
+  customerPhone:z.string().trim().max(24).default(''),
   discount: z.number().nonnegative().max(10000).default(0),
   combos:z.array(z.object({promotionId:z.string().uuid(),selections:z.array(z.object({groupId:z.string().uuid(),items:z.array(z.object({productId:z.string().min(1),quantity:z.number().int().min(1).max(20),flavoredIce:z.boolean().default(false),options:z.record(z.string(),z.unknown()).default({})})).min(1)})).min(1)})).max(10).default([]),
   items: z.array(z.object({
@@ -120,10 +132,17 @@ export default async function orderRoutes(app) {
     const parsed = createSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: parsed.error.flatten() });
     const input = parsed.data;
+    // Older authenticated clients did not send fulfillmentType. Keep their fee-based inference,
+    // but require a usable address for newly explicit deliveries.
+    const fulfillmentType = input.fulfillmentType || (input.deliveryFee > 0 ? 'entrega' : 'retirada');
+    const deliveryAddress = fulfillmentType === 'entrega' ? (input.deliveryAddress || {}) : {};
+    const deliveryFee = fulfillmentType === 'entrega' ? input.deliveryFee : 0;
+    if (input.fulfillmentType === 'entrega' && ['street', 'number', 'district', 'city'].some(key => !deliveryAddress[key])) {
+      return reply.code(400).send({ error: 'delivery_address_required' });
+    }
     const client = await app.db.connect();
     try {
       await client.query('BEGIN');
-      const fulfillmentType=input.fulfillmentType||(input.deliveryFee>0?'entrega':'retirada');
       const priced = await calculatePromotions(client, input.items, input.combos, { lock: true, fulfillmentType });
       if (priced.error) {
         await client.query('ROLLBACK');
@@ -146,19 +165,20 @@ export default async function orderRoutes(app) {
       const id = `pos-${randomUUID()}`;
       const numberResult = await client.query("SELECT nextval('order_number_seq') AS number");
       const orderNumber = Number(numberResult.rows[0].number);
-      if (input.discount > priced.subtotal - priced.promotionDiscount + input.deliveryFee) {
+      if (input.discount > priced.subtotal - priced.promotionDiscount + deliveryFee) {
         await client.query('ROLLBACK');
         return reply.code(400).send({ error: 'invalid_discount' });
       }
-      const total = roundMoney(priced.subtotal + input.deliveryFee - priced.promotionDiscount - input.discount);
+      const total = roundMoney(priced.subtotal + deliveryFee - priced.promotionDiscount - input.discount);
       if(input.scheduledFor&&new Date(input.scheduledFor)<=new Date()){await client.query('ROLLBACK');return reply.code(400).send({error:'schedule_must_be_future'});}
       await client.query(`
         INSERT INTO orders
           (id,order_number,source,client_id,client_name,status,subtotal,delivery_fee,discount,total,
-           payment_method,notes,fulfillment_type,created_by,promotion_discount,scheduled_for)
-        VALUES ($1,$2,$3,$4,$5,'Novo',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-      `, [id,orderNumber,input.source,clientId,clientName,priced.subtotal,input.deliveryFee,roundMoney(priced.promotionDiscount+input.discount),total,
-        input.paymentMethod,input.notes,fulfillmentType,request.user.id,priced.promotionDiscount,input.scheduledFor||null]);
+           payment_method,notes,fulfillment_type,created_by,promotion_discount,scheduled_for,delivery_address,customer_phone)
+        VALUES ($1,$2,$3,$4,$5,'Novo',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+      `, [id,orderNumber,input.source,clientId,clientName,priced.subtotal,deliveryFee,roundMoney(priced.promotionDiscount+input.discount),total,
+        input.paymentMethod,input.notes,fulfillmentType,request.user.id,priced.promotionDiscount,input.scheduledFor||null,
+        JSON.stringify(deliveryAddress),input.customerPhone]);
       const reservation=await reserveOrderStock(client,{orderId:id,items:priced.items});
       if(reservation.error){await client.query('ROLLBACK');return reply.code(409).send({error:reservation.error,details:reservation});}
       for(const application of priced.promotions)await client.query(`INSERT INTO promotion_applications(id,order_id,promotion_id,code,name,rule_type,discount_amount,normal_subtotal,applied_subtotal,item_snapshot)

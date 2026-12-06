@@ -11,14 +11,15 @@ function loadClient() {
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
       textContent: '', innerHTML: '',
-      classList: { add() {}, remove() {}, toggle() {} },
-      querySelector: () => ({ textContent: '' }),
+      classList: (()=>{const classes=new Set();return {add:name=>classes.add(name),remove:name=>classes.delete(name),contains:name=>classes.has(name),toggle(name,force){if(force===false)classes.delete(name);else classes.add(name)}}})(),
+      querySelector: selector => element(id+':'+selector),
+      scrollIntoView() {}, removeAttribute(name) { delete this[name]; },
     });
     return elements.get(id);
   };
   const context = vm.createContext({
     document: { addEventListener() {}, getElementById: element, querySelector(selector) { const name=selector.match(/\[name="([^"]+)"\]/)?.[1]; return fields.get(name)||null; }, querySelectorAll() { return []; } },
-    URLSearchParams, Intl, Map, Set, Number, JSON, AbortSignal,
+    URL, URLSearchParams, Intl, Map, Set, Number, JSON, AbortSignal,
   });
   vm.runInContext(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'js', 'cardapio.js'), 'utf8'), context);
   const client = vm.runInContext('Cardapio', context);
@@ -277,4 +278,144 @@ test('combo de escolhas exibe desconto e calcula os mesmos centavos sem acrésci
   client.promotions=[promotion];client.renderPromotions();
   assert.match(element('combo-catalog').innerHTML,/Desconto aplicado nos itens escolhidos/);
   assert.doesNotMatch(element('combo-catalog').innerHTML,/A partir de R\$.*0,00/);
+});
+
+test('Pedir novamente respects stock across variants and never inserts a zero or negative cart line', () => {
+  const { client } = loadClient();
+  const product = {id:'stock-product',current_stock:2,sale_price:25};
+  client.products = [product];
+  client.addReorderItem({productId:product.id,quantity:2,options:{flavor:'banana'}});
+  client.addReorderItem({productId:product.id,quantity:1,options:{flavor:'morango'}});
+  assert.deepEqual([...client.cart.values()], [2]);
+  product.current_stock = 1;
+  client.addReorderItem({productId:product.id,quantity:1,options:{flavor:'morango'}});
+  assert.deepEqual([...client.cart.values()], [2]);
+  product.current_stock = 4;
+  client.addReorderItem({productId:product.id,quantity:8,options:{flavor:'morango'}});
+  assert.deepEqual([...client.cart.values()], [2,2]);
+});
+
+test('a late coupon response does not update a changed phone or cart', async () => {
+  for (const mutation of ['phone','cart','fulfillment','code']) {
+    const { client, context, element } = loadClient();
+    const fields = element('checkout-form').elements = {couponCode:{value:'INICIAL'},phone:{value:'21999999999'}};
+    const actions = {};
+    client.apiActive=true;
+    client.endpoint = url=>url;
+    client.fulfillmentType='entrega';
+    let quantity=1;
+    client.cartPayloadItems=()=>[{productId:'batata',quantity}];
+    context.fetch=()=>new Promise(resolve=>{actions.resolve=resolve});
+    const pending=client.applyCoupon();
+    if(mutation==='phone')fields.phone.value='21988888888';
+    if(mutation==='cart')quantity=2;
+    if(mutation==='fulfillment')client.fulfillmentType='retirada';
+    if(mutation==='code')fields.couponCode.value='OUTRO';
+    actions.resolve({ok:true,json:async()=>({data:{code:'INICIAL',discount:4,description:'R$ 4',subtotalNormal:20,promotionDiscount:0}})});
+    await pending;
+    assert.equal(client.coupon,null);
+    assert.equal(client.quote,null);
+    assert.match(element('coupon-status').textContent,/Pedido alterado/);
+    assert.equal(element('coupon-apply').disabled,false);
+  }
+});
+
+test('an unchanged checkout still accepts a valid coupon', async () => {
+  const { client, context, element } = loadClient();
+  element('checkout-form').elements={couponCode:{value:'inicial'},phone:{value:'21999999999'}};
+  client.apiActive=true;
+  client.endpoint=url=>url;
+  client.fulfillmentType='retirada';
+  client.cartPayloadItems=()=>[{productId:'batata',quantity:1}];
+  context.fetch=async (url,request)=>{
+    assert.equal(url,'/public/coupons/validate');
+    assert.equal(JSON.parse(request.body).code,'INICIAL');
+    return {ok:true,json:async()=>({data:{code:'INICIAL',discount:4,description:'R$ 4',subtotalNormal:20,promotionDiscount:0}})};
+  };
+  await client.applyCoupon();
+  assert.equal(client.coupon.code,'INICIAL');
+  assert.equal(client.coupon.discount,4);
+});
+
+function checkoutReplies(responses,payment='Pix'){
+  const {client,context,element}=loadClient(),requests=[],tokens=new Map(),toasts=[];
+  client.endpoint=path=>path;
+  client.refresh=async()=>{};
+  client.refreshQuote=async()=>{};
+  client.payload=()=>({paymentMethod:payment});
+  client.validate=()=>null;
+  client.idempotencyKeyFor=async()=> 'fixture-key';
+  client.renderPromotions=()=>{};client.renderCatalog=()=>{};
+  client.toast=message=>toasts.push(message);
+  client.cart.set('p-1',1);
+  client.storefront={};
+  context.sessionStorage={removeItem(){}};
+  context.localStorage={setItem:(key,val)=>tokens.set(key,val)};
+  context.fetch=async(path,input)=>{requests.push([path,JSON.parse(input.body)]);const r=responses.shift();if(!r)throw new Error('Unexpected fetch');return {ok:r[0]<400,json:async()=>r[1]}};
+  const submit=()=>client.submit({preventDefault(){},currentTarget:{reset(){}}});
+  return {client,element,tokens,requests,toasts,submit};
+}
+const recorded=['abc123',123,'a'.repeat(40)];
+const recordedResponse=[201,{data:{id:recorded[0],orderNumber:recorded[1],trackingToken:recorded[2],paymentMethod:'Pix'}}];
+
+test('checkout obtains Pix only for the recorded order and displays safe payment options',async()=>{
+  const {element,tokens,requests,submit}=checkoutReplies([recordedResponse,[200,{data:{qrCode:'000201xyz',qrCodeBase64:'YWJj',ticketUrl:'https://payment.example.test/pix'}}]]);
+  await submit();
+  assert.deepEqual(requests.map(([path])=>path),['/public/orders','/public/orders/abc123/pix']);
+  assert.deepEqual(requests[1][1],{trackingToken:recorded[2]});
+  assert.match(element('order-confirmation-number').textContent,/Pedido #123/);
+  assert.equal(element('pix-copy').value,'000201xyz');
+  assert.equal(element('pix-qr').src,'data:image/png;base64,YWJj');
+  assert.equal(element('pix-ticket').href,'https://payment.example.test/pix');
+  assert.equal(tokens.get('petisbar.lastTrackingToken'),recorded[2]);
+});
+
+test('Pix failure preserves an accepted order and retry never submits a second order',async()=>{
+  const {client,element,tokens,requests,submit}=checkoutReplies([recordedResponse,[503,{error:'temporarily_unavailable'}],[200,{data:{qrCode:'000201xyz'}}]]);
+  await submit();
+  assert.match(element('order-confirmation-number').textContent,/Pedido #123/);
+  assert.match(element('pix-payment-help').textContent,/pedido foi registrado/);
+  assert.equal(tokens.get('petisbar.lastTrackingToken'),recorded[2]);
+  assert.equal(client.cart.size,0);
+  await element('pix-retry').onclick();
+  assert.deepEqual(requests.map(([path])=>path),['/public/orders','/public/orders/abc123/pix','/public/orders/abc123/pix']);
+  assert.equal(element('pix-copy').value,'000201xyz');
+});
+
+test('simulated checkout never calls the Pix endpoint or stores a tracking token',async()=>{
+  const {element,tokens,requests,submit}=checkoutReplies([[200,{data:{simulated:true}}]]);
+  await submit();
+  assert.equal(requests.length,1);
+  assert.match(element('order-confirmation-number').textContent,/Simulação concluída/);
+  assert.equal(element('pix-payment').classList.contains('hidden'),true);
+  assert.equal(tokens.size,0);
+});
+
+test('redemption is offered only to a signed-in, eligible customer',async()=>{
+  for(const [status,data,expected] of [[401,null,false],[200,{active:false,balance:20},false],[200,{active:true,balance:0},false],[200,{active:true,balance:20},true]]){
+    const {client,element,context}=loadClient();
+    client.apiActive=true;client.endpoint=url=>url;
+    element('use-loyalty').checked=true;
+    context.fetch=async (url,options)=>{
+      assert.equal(url,'/customer/loyalty');assert.equal(options.credentials,'include');
+      return {ok:status===200,json:async()=>({data})};
+    };
+    await client.loadLoyalty();
+    assert.equal(client.loyaltyAvailable,expected);
+    assert.equal(element('loyalty-row').classList.contains('hidden'),!expected);
+    assert.equal(element('use-loyalty').disabled,!expected);
+    if(!expected)assert.equal(element('use-loyalty').checked,false);
+  }
+});
+
+test('checkout removes stale loyalty rather than resubmitting without consent',async()=>{
+  const {client,element,requests,toasts,submit}=checkoutReplies([[409,{error:'loyalty_unavailable'}]],'Dinheiro');
+  client.loyaltyAvailable=true;
+  element('use-loyalty').checked=true;
+  await submit();
+  assert.equal(requests.length,1);
+  assert.equal(client.cart.size,1);
+  assert.equal(client.loyaltyAvailable,false);
+  assert.equal(element('use-loyalty').checked,false);
+  assert.match(toasts.join(' '),/confirme o pedido sem o desconto/i);
 });

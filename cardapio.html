@@ -20,7 +20,7 @@
 
   <main class="store-main">
     <section id="fulfillment-mode-banner" class="fulfillment-mode-banner hidden" aria-label="Modalidade do pedido"><span>Seu pedido: <strong data-mode-current></strong></span><div><button type="button" data-fulfillment-mode="retirada" aria-pressed="false">Retirada</button><button type="button" data-fulfillment-mode="entrega" aria-pressed="false">Entrega</button></div></section>
-    <section id="order-confirmation" class="store-panel hidden" role="status" aria-live="polite"><strong id="order-confirmation-number"></strong><span>Seu pedido foi registrado.</span><div id="pix-payment" class="hidden"><strong>Pagamento Pix</strong><p id="pix-payment-help">Escaneie o QR Code ou copie o código Pix.</p><img id="pix-qr" alt="QR Code Pix" class="hidden"><input id="pix-copy" readonly aria-label="Pix copia e cola"><button id="pix-copy-button" type="button">Copiar código Pix</button><a id="pix-ticket" target="_blank" rel="noopener" class="hidden">Abrir pagamento</a></div><a href="./pages/pedido.html">Acompanhar pedido</a></section>
+    <section id="order-confirmation" class="store-panel hidden" role="status" aria-live="polite"><strong id="order-confirmation-number"></strong><span>Seu pedido foi registrado.</span><div id="pix-payment" class="hidden"><strong>Pagamento Pix</strong><p id="pix-payment-help">Escaneie o QR Code ou copie o código Pix.</p><img id="pix-qr" alt="QR Code Pix" class="hidden"><input id="pix-copy" readonly aria-label="Pix copia e cola"><button id="pix-copy-button" type="button">Copiar código Pix</button><a id="pix-ticket" target="_blank" rel="noopener noreferrer" class="hidden">Abrir pagamento</a><button id="pix-retry" type="button" class="hidden">Tentar gerar Pix novamente</button></div><a href="./pages/pedido.html">Acompanhar pedido</a></section>
     <section id="reorder-shortcuts" class="reorder-shortcuts hidden" aria-label="Peça novamente"></section>
     <section class="store-highlights" aria-label="Informações da loja">
       <div><strong>Pedido mínimo</strong><span id="minimum-order">R$ 20,00</span></div>
@@ -67,7 +67,7 @@
         <div id="coupon-section" class="coupon-section hidden">
           <label for="coupon-code">Cupom de desconto</label>
           <div class="coupon-row"><input id="coupon-code" name="couponCode" maxlength="40" autocomplete="off" placeholder="Digite seu cupom"><button id="coupon-apply" type="button">Aplicar</button></div>
-          <label class="loyalty-check"><input id="use-loyalty" name="useLoyalty" type="checkbox"> Usar saldo de fidelidade (login necessário)</label>
+          <label id="loyalty-row" class="loyalty-check hidden"><input id="use-loyalty" name="useLoyalty" type="checkbox" disabled> Usar saldo de fidelidade (login necessário)</label>
           <p id="coupon-status" class="coupon-status" role="status"></p>
         </div>
         <label>Observações<textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: sem gelo"></textarea></label>
@@ -94,7 +94,7 @@
     </section>
   </div>
   <div id="toast" class="store-toast" role="status" aria-live="polite"></div>
-  <script src="./js/cardapio.js?v=20261203-categoria-ordem-1"></script>
+  <script src="./js/cardapio.js?v=20261206-auditoria-2"></script>
 </body>
 </html>
 
