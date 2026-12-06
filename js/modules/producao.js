@@ -15,6 +15,13 @@ const ProducaoModule = {
   _highDemand: false,
   _view: 'kanban',
   _routes: { routes: [], pending: [] },
+  _refreshTimer: null,
+  _refreshInFlight: null,
+  _orderRevision: 0,
+  _activeOrderWrites: 0,
+  _refreshIntervalMs: 30000,
+  _lastRefreshAt: null,
+  _refreshFailed: false,
 
   async init() {
     this._serverMode = API.isServerMode();
@@ -25,12 +32,18 @@ const ProducaoModule = {
       try {
         const orders = await API.getServerOrders();
         this._orders = orders.map(order => this._mapServerOrder(order));
+        this._lastRefreshAt = new Date();
+        this._refreshFailed = false;
+      } catch {
+        this._refreshFailed = true;
+        UI.toast('Falha ao carregar a produção do servidor.', 'danger');
+      }
+      try {
         const settings = await API.getServerSettings();
         this._paused = settings['storefront.isOpen'] === false;
         this._highDemand = settings['storefront.highDemand'] === true;
       } catch {
-        UI.toast('Falha ao carregar a produção do servidor.', 'danger');
-        this._orders = [];
+        UI.toast('Não foi possível carregar as configurações da loja.', 'danger');
       }
     }
     this._render();
@@ -71,13 +84,6 @@ const ProducaoModule = {
     if (!board) return;
     if (this._view === 'routing') { this._renderRouting(board); return; }
 
-    const pedidos    = this._pedidos().filter(p => !this._search || `${p.numeroPedido} ${p.clienteNome || ''}`.toLowerCase().includes(this._search.toLowerCase()));
-    const pendentes  = pedidos.filter(p => ['Novo', 'Aguardando Pagamento', 'Pago'].includes(p.status));
-    const emProd     = pedidos.filter(p => p.status === 'Em Produção');
-    const prontos    = pedidos.filter(p => p.status === 'Pronto');
-    const entregas   = pedidos.filter(p => p.status === 'Saiu para Entrega');
-    const finalizados= pedidos.filter(p => ['Entregue', 'Concluído'].includes(p.status));
-
     board.innerHTML = `
       <div class="production-toolbar">
         <div class="production-tabs"><button class="production-tab is-active" data-production-view="kanban">Kanban</button><button class="production-tab" data-production-view="routing">Roteirização</button></div>
@@ -85,17 +91,43 @@ const ProducaoModule = {
         <button class="btn btn-ghost" id="production-pause">${this._paused ? '▶ Retomar loja' : 'Ⅱ Pausar loja'}</button>
         <button class="btn btn-ghost" id="production-demand">♨ ${this._highDemand ? 'Remover alta demanda' : 'Informar alta demanda'}</button>
         <button class="btn btn-ghost" id="production-report">Abrir relatório diário</button>
+        ${this._serverMode ? '<span class="kanban-card__client" id="production-sync"></span>' : ''}
       </div>
-      <div class="kanban-board">
-        ${this._renderCol('Em análise', pendentes, 'analise')}
-        ${this._renderCol('Em preparo', emProd, 'em-preparo')}
-        ${this._renderCol('Pronto', prontos, 'pronto')}
-        ${this._renderCol('Em entrega', entregas, 'entrega')}
-        ${this._renderCol('Finalizados', finalizados, 'finalizados')}
-      </div>`;
+      <div class="kanban-board" id="production-columns">${this._renderColumns()}</div>`;
 
     this._bindCardActions();
     this._bindToolbar();
+    this._renderSyncStatus();
+  },
+
+  _renderColumns() {
+    const pedidos    = this._pedidos().filter(p => !this._search || `${p.numeroPedido} ${p.clienteNome || ''}`.toLowerCase().includes(this._search.toLowerCase()));
+    const pendentes  = pedidos.filter(p => ['Novo', 'Aguardando Pagamento', 'Pago'].includes(p.status));
+    const emProd     = pedidos.filter(p => p.status === 'Em Produção');
+    const prontos    = pedidos.filter(p => p.status === 'Pronto');
+    const entregas   = pedidos.filter(p => p.status === 'Saiu para Entrega');
+    const finalizados= pedidos.filter(p => ['Entregue', 'Concluído'].includes(p.status));
+
+    return `
+      ${this._renderCol('Em análise', pendentes, 'analise')}
+      ${this._renderCol('Em preparo', emProd, 'em-preparo')}
+      ${this._renderCol('Pronto', prontos, 'pronto')}
+      ${this._renderCol('Em entrega', entregas, 'entrega')}
+      ${this._renderCol('Finalizados', finalizados, 'finalizados')}
+    `;
+  },
+
+  _refreshKanban() {
+    const columns = document.getElementById('production-columns');
+    if (!columns) return;
+    const focused = document.activeElement;
+    const orderId = columns.contains(focused) && focused?.dataset?.action === 'avancar' ? focused.dataset.id : null;
+    columns.innerHTML = this._renderColumns();
+    this._bindCardActions();
+    if (orderId) {
+      const replacement = Array.from(columns.querySelectorAll('[data-action="avancar"]')).find(button => button.dataset.id === orderId);
+      (replacement || document.getElementById('btn-refresh-board'))?.focus({ preventScroll: true });
+    }
   },
 
   async _renderRouting(board) {
@@ -191,7 +223,7 @@ const ProducaoModule = {
       <div class="kanban-card" data-id="${p.id}">
         <div class="kanban-card__header">
           <strong>#${p.numeroPedido} — ${Utils.escapeHtml(p.clienteNome || 'Balcão')}</strong>
-          <span class="kanban-card__elapsed">${elapsed}</span>
+          <span class="kanban-card__elapsed" data-created-at="${Utils.escapeHtml(p.dataCriacao || '')}">${elapsed}</span>
         </div>
         ${fulfillment ? `<span class="kanban-card__fulfillment">${fulfillment}</span>` : ''}
         <ul class="kanban-card__items">${p.itens.map(item => this._renderItem(item)).join('')}</ul>
@@ -208,6 +240,7 @@ const ProducaoModule = {
   _elapsed(dataCriacao) {
     try {
       const mins = Math.floor((Date.now() - new Date(dataCriacao).getTime()) / 60000);
+      if (!Number.isFinite(mins)) return '';
       if (mins < 1)  return 'agora';
       if (mins < 60) return `${mins}min`;
       const h = Math.floor(mins / 60);
@@ -255,6 +288,8 @@ const ProducaoModule = {
     const printWindow = novo === 'Em Produção' && typeof OrderPrinter !== 'undefined' ? OrderPrinter.prepare() : null;
 
     if (this._serverMode) {
+      ++this._activeOrderWrites;
+      ++this._orderRevision;
       try {
         const updated = await API.updateServerOrderStatus(pedidoId, novo);
         const idx = this._orders.findIndex(order => order.id === pedidoId);
@@ -265,6 +300,8 @@ const ProducaoModule = {
       } catch (error) {
         printWindow?.close?.();
         UI.toast(error.code === 'insufficient_stock' ? 'Estoque insuficiente para concluir o pedido.' : 'Não foi possível avançar o pedido.', 'danger');
+      } finally {
+        --this._activeOrderWrites;
       }
       return;
     }
@@ -293,14 +330,82 @@ const ProducaoModule = {
 
   /* ── Auto-refresh ─────────────────────────────────────────── */
 
+  _renderSyncStatus() {
+    const status = document.getElementById('production-sync');
+    if (!status) return;
+    const time = this._lastRefreshAt?.toLocaleTimeString('pt-BR');
+    status.textContent = this._refreshFailed
+      ? (time ? `Sem atualização · Última sincronização: ${time}` : 'Não sincronizado')
+      : (time ? `Sincronizado às ${time}` : 'Aguardando sincronização');
+  },
+
+  _refreshOrders() {
+    if (this._activeOrderWrites) return Promise.resolve();
+    if (this._refreshInFlight) return this._refreshInFlight;
+
+    const revision = this._orderRevision;
+    const refresh = Promise.resolve().then(async () => {
+      if (revision !== this._orderRevision) return;
+      const orders = await API.getServerOrders();
+      if (revision !== this._orderRevision) return;
+
+      const mappedOrders = orders.map(order => this._mapServerOrder(order));
+      this._lastRefreshAt = new Date();
+      this._refreshFailed = false;
+      this._renderSyncStatus();
+      if (JSON.stringify(this._orders) === JSON.stringify(mappedOrders)) {
+        if (this._view === 'kanban') {
+          document.getElementById('production-columns')?.querySelectorAll('[data-created-at]').forEach(elapsed => {
+            const label = this._elapsed(elapsed.dataset.createdAt);
+            if (label !== elapsed.textContent) elapsed.textContent = label;
+          });
+        }
+        return;
+      }
+      this._orders = mappedOrders;
+      if (this._view === 'kanban') this._refreshKanban();
+    }).catch(error => {
+      if (revision !== this._orderRevision) return;
+      this._refreshFailed = true;
+      this._renderSyncStatus();
+      throw error;
+    }).finally(() => { this._refreshInFlight = null; });
+    this._refreshInFlight = refresh;
+    return refresh;
+  },
+
   _bindRefresh() {
     const btn = document.getElementById('btn-refresh-board');
-    if (btn) btn.addEventListener('click', async () => {
-      if (this._serverMode) {
-        const orders = await API.getServerOrders();
-        this._orders = orders.map(order => this._mapServerOrder(order));
+    btn?.addEventListener('click', async () => {
+      if (!this._serverMode || this._view === 'routing') { this._render(); return; }
+      try {
+        await this._refreshOrders();
+      } catch {
+        UI.toast('Não foi possível atualizar a produção. Os últimos pedidos exibidos foram mantidos.', 'danger');
       }
-      this._render();
     });
+    if (!this._serverMode) return;
+
+    const tick = () => {
+      if (!document.hidden && this._view === 'kanban') {
+        // Keep the last successful order list and let the next tick retry.
+        this._refreshOrders().catch(() => {});
+      }
+    };
+    const stop = () => {
+      if (this._refreshTimer !== null) clearInterval(this._refreshTimer);
+      this._refreshTimer = null;
+    };
+    const start = () => {
+      if (this._refreshTimer === null && !document.hidden) {
+        this._refreshTimer = setInterval(tick, this._refreshIntervalMs);
+      }
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { stop(); return; }
+      tick();
+      start();
+    });
+    start();
   },
 };
