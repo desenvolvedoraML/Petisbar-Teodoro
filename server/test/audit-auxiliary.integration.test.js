@@ -32,6 +32,7 @@ test('review DB: legacy import persists once and Central IA works with the provi
     import('../src/db.js'),
     import('argon2'),
   ]);
+  const { redeemableLoyaltyBalance } = await import('../src/routes/public-orders.js');
   const app = await buildApp();
   t.after(async () => {
     await app.close();
@@ -105,6 +106,8 @@ test('review DB: legacy import persists once and Central IA works with the provi
   await t.test('loyalty rule is validated, saved inactive, and visible from Operations', async () => {
     const url = '/api/v1/operations/loyalty';
     const original = (await db.query('SELECT * FROM loyalty_settings WHERE id=true')).rows[0];
+    const accountEmail = 'loyalty-' + email;
+    const account = (await db.query('INSERT INTO customer_accounts(email,email_normalized) VALUES($1,$1) RETURNING id', [accountEmail])).rows[0];
     try {
       const update = await app.inject({ method: 'PUT', url, headers, payload: { active: false, percent: 7.25, days: 42 } });
       assert.equal(update.statusCode, 200, update.body);
@@ -118,7 +121,12 @@ test('review DB: legacy import persists once and Central IA works with the provi
       assert.equal(loyalty.expires_in_days, 42);
       const persisted = (await db.query('SELECT active,cashback_percent,expires_in_days FROM loyalty_settings WHERE id=true')).rows[0];
       assert.deepEqual([persisted.active, Number(persisted.cashback_percent), persisted.expires_in_days], [false, 7.25, 42]);
+      await db.query("INSERT INTO cashback_ledger (customer_account_id,entry_type,amount) VALUES($1,'credito',8.50)", [account.id]);
+      assert.equal(await redeemableLoyaltyBalance(db, account.id), null, 'disabled loyalty cannot expose an existing balance for redemption');
+      assert.equal(Number((await db.query('SELECT amount FROM cashback_ledger WHERE customer_account_id=$1', [account.id])).rows[0].amount), 8.5);
     } finally {
+      await db.query('DELETE FROM cashback_ledger WHERE customer_account_id=$1', [account.id]);
+      await db.query('DELETE FROM customer_accounts WHERE id=$1', [account.id]);
       if (original) {
         await db.query('UPDATE loyalty_settings SET active=$1,cashback_percent=$2,expires_in_days=$3,updated_at=$4 WHERE id=true',
           [original.active, original.cashback_percent, original.expires_in_days, original.updated_at]);
