@@ -70,3 +70,15 @@ export function orderNumberFromBarcode(value) {
   if (checkDigit !== Number(normalized[12])) return null;
   return Number(payload) || null;
 }
+
+const deliveryRouteTransitions = new Map([
+  ['rascunho', ['confirmada', 'cancelada']],
+  ['confirmada', ['em_rota', 'cancelada']],
+  ['em_rota', []],
+  ['cancelada', []],
+]);
+
+export function canTransitionDeliveryRoute(current, next) {
+  if (!deliveryRouteTransitions.has(current)) return false;
+  return current === next || deliveryRouteTransitions.get(current).includes(next);
+}

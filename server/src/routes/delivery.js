@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { requirePermission } from '../middleware/auth.js';
-import { allocateDeliveryRoutes, orderNumberFromBarcode } from '../domain/delivery-routing.js';
+import { allocateDeliveryRoutes, canTransitionDeliveryRoute, orderNumberFromBarcode } from '../domain/delivery-routing.js';
 import { transitionOrderStatus } from '../services/order-effects.js';
 
 const fail = (code, statusCode = 409, details) => Object.assign(new Error(code), { code, statusCode, details });
@@ -129,7 +129,15 @@ export default async function deliveryRoutes(app) {
     try {
       await client.query('BEGIN');
       const route = await client.query("SELECT id,status FROM delivery_routes WHERE id=$1 FOR UPDATE", [routeId.data]);
-      if (!route.rowCount || !['rascunho', 'confirmada', 'em_rota'].includes(route.rows[0].status)) throw fail('route_not_found', 404);
+      const current = route.rows[0];
+      if (!current || !['rascunho', 'confirmada', 'em_rota', 'cancelada'].includes(current.status)) throw fail('route_not_found', 404);
+      if (!canTransitionDeliveryRoute(current.status, parsed.data.status)) {
+        throw fail('invalid_route_transition', 409, { currentStatus: current.status });
+      }
+      if (current.status === parsed.data.status) {
+        await client.query('COMMIT');
+        return { data: current };
+      }
       if (parsed.data.status === 'em_rota') {
         const stops = await client.query(`SELECT o.id,o.status FROM delivery_route_stops drs JOIN orders o ON o.id=drs.order_id WHERE drs.route_id=$1 AND drs.status='escaneado' FOR UPDATE OF o`, [routeId.data]);
         for (const stop of stops.rows) {
