@@ -11,14 +11,15 @@ function loadClient() {
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
       textContent: '', innerHTML: '',
-      classList: { add() {}, remove() {}, toggle() {} },
-      querySelector: () => ({ textContent: '' }),
+      classList: (()=>{const classes=new Set();return {add:name=>classes.add(name),remove:name=>classes.delete(name),contains:name=>classes.has(name),toggle(){}}})(),
+      querySelector: selector => element(id+':'+selector),
+      scrollIntoView() {}, removeAttribute(name) { delete this[name]; },
     });
     return elements.get(id);
   };
   const context = vm.createContext({
     document: { addEventListener() {}, getElementById: element, querySelector(selector) { const name=selector.match(/\[name="([^"]+)"\]/)?.[1]; return fields.get(name)||null; }, querySelectorAll() { return []; } },
-    URLSearchParams, Intl, Map, Set, Number, JSON, AbortSignal,
+    URL, URLSearchParams, Intl, Map, Set, Number, JSON, AbortSignal,
   });
   vm.runInContext(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'js', 'cardapio.js'), 'utf8'), context);
   const client = vm.runInContext('Cardapio', context);
@@ -334,4 +335,58 @@ test('an unchanged checkout still accepts a valid coupon', async () => {
   await client.applyCoupon();
   assert.equal(client.coupon.code,'INICIAL');
   assert.equal(client.coupon.discount,4);
+});
+
+function checkoutReplies(responses,payment='Pix'){
+  const {client,context,element}=loadClient(),requests=[],tokens=new Map(),toasts=[];
+  client.endpoint=path=>path;
+  client.refresh=async()=>{};
+  client.refreshQuote=async()=>{};
+  client.payload=()=>({paymentMethod:payment});
+  client.validate=()=>null;
+  client.idempotencyKeyFor=async()=> 'fixture-key';
+  client.renderPromotions=()=>{};client.renderCatalog=()=>{};
+  client.toast=message=>toasts.push(message);
+  client.cart.set('p-1',1);
+  client.storefront={};
+  context.sessionStorage={removeItem(){}};
+  context.localStorage={setItem:(key,val)=>tokens.set(key,val)};
+  context.fetch=async(path,input)=>{requests.push([path,JSON.parse(input.body)]);const r=responses.shift();if(!r)throw new Error('Unexpected fetch');return {ok:r[0]<400,json:async()=>r[1]}};
+  const submit=()=>client.submit({preventDefault(){},currentTarget:{reset(){}}});
+  return {client,element,tokens,requests,toasts,submit};
+}
+const recorded=['abc123',123,'a'.repeat(40)];
+const recordedResponse=[201,{data:{id:recorded[0],orderNumber:recorded[1],trackingToken:recorded[2],paymentMethod:'Pix'}}];
+
+test('checkout obtains Pix only for the recorded order and displays safe payment options',async()=>{
+  const {element,tokens,requests,submit}=checkoutReplies([recordedResponse,[200,{data:{qrCode:'000201xyz',qrCodeBase64:'YWJj',ticketUrl:'https://payment.example.test/pix'}}]]);
+  await submit();
+  assert.deepEqual(requests.map(([path])=>path),['/public/orders','/public/orders/abc123/pix']);
+  assert.deepEqual(requests[1][1],{trackingToken:recorded[2]});
+  assert.match(element('order-confirmation-number').textContent,/Pedido #123/);
+  assert.equal(element('pix-copy').value,'000201xyz');
+  assert.equal(element('pix-qr').src,'data:image/png;base64,YWJj');
+  assert.equal(element('pix-ticket').href,'https://payment.example.test/pix');
+  assert.equal(tokens.get('petisbar.lastTrackingToken'),recorded[2]);
+});
+
+test('Pix failure preserves an accepted order and retry never submits a second order',async()=>{
+  const {client,element,tokens,requests,submit}=checkoutReplies([recordedResponse,[503,{error:'temporarily_unavailable'}],[200,{data:{qrCode:'000201xyz'}}]]);
+  await submit();
+  assert.match(element('order-confirmation-number').textContent,/Pedido #123/);
+  assert.match(element('pix-payment-help').textContent,/pedido foi registrado/);
+  assert.equal(tokens.get('petisbar.lastTrackingToken'),recorded[2]);
+  assert.equal(client.cart.size,0);
+  await element('pix-retry').onclick();
+  assert.deepEqual(requests.map(([path])=>path),['/public/orders','/public/orders/abc123/pix','/public/orders/abc123/pix']);
+  assert.equal(element('pix-copy').value,'000201xyz');
+});
+
+test('simulated checkout never calls the Pix endpoint or stores a tracking token',async()=>{
+  const {element,tokens,requests,submit}=checkoutReplies([[200,{data:{simulated:true}}]]);
+  await submit();
+  assert.equal(requests.length,1);
+  assert.match(element('order-confirmation-number').textContent,/Simulação concluída/);
+  assert.equal(element('pix-payment').classList.contains('hidden'),true);
+  assert.equal(tokens.size,0);
 });
