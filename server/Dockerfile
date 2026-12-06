@@ -12,6 +12,7 @@ COPY server/package*.json ./
 COPY server/src ./src
 COPY server/scripts ./scripts
 COPY database /database
+COPY cardapio.html /cardapio.html
 USER petisbar
 EXPOSE 3000
 CMD ["node", "src/server.js"]

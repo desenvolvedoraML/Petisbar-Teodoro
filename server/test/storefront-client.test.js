@@ -339,6 +339,7 @@ test('an unchanged checkout still accepts a valid coupon', async () => {
 
 function checkoutReplies(responses,payment='Pix'){
   const {client,context,element}=loadClient(),requests=[],tokens=new Map(),toasts=[];
+  const productionEndpoint=client.endpoint;
   client.endpoint=path=>path;
   client.refresh=async()=>{};
   client.refreshQuote=async()=>{};
@@ -353,7 +354,7 @@ function checkoutReplies(responses,payment='Pix'){
   context.localStorage={setItem:(key,val)=>tokens.set(key,val)};
   context.fetch=async(path,input)=>{requests.push([path,JSON.parse(input.body)]);const r=responses.shift();if(!r)throw new Error('Unexpected fetch');return {ok:r[0]<400,json:async()=>r[1]}};
   const submit=()=>client.submit({preventDefault(){},currentTarget:{reset(){}}});
-  return {client,element,tokens,requests,toasts,submit};
+  return {client,context,productionEndpoint,element,tokens,requests,toasts,submit};
 }
 const recorded=['abc123',123,'a'.repeat(40)];
 const recordedResponse=[201,{data:{id:recorded[0],orderNumber:recorded[1],trackingToken:recorded[2],paymentMethod:'Pix'}}];
@@ -426,4 +427,31 @@ test('checkout não exibe código já pago mesmo se a resposta contiver um QR an
   assert.match(element('pix-payment-help').textContent,/Pagamento confirmado/);
   assert.equal(element('pix-qr').classList.contains('hidden'),true);
   assert.equal(element('pix-copy').value,'');
+});
+
+test('preview route never sends checkout to the real order endpoint', async () => {
+  const {client,context,productionEndpoint,requests,element,submit}=checkoutReplies([[200,{data:{simulated:true,paymentMethod:'Pix',total:37}}]]);
+  client.endpoint=productionEndpoint;
+  context.location={hostname:'petisbar.example',href:'https://petisbar.example/api/v1/storefront-preview/cardapio'};
+  context.crypto={randomUUID:()=> 'synthetic-preview-key'};
+  client.privatePreview=true;
+  client.storefront.allowOrdersWithoutStockForTesting=true;
+  assert.equal(client.endpoint('/public/storefront'),'https://petisbar.example/api/v1/storefront-preview/storefront');
+  assert.equal(client.endpoint('/public/catalog'),'https://petisbar.example/api/v1/public/catalog');
+  await submit();
+  assert.deepEqual(requests.map(([path])=>path),['https://petisbar.example/api/v1/storefront-preview/orders']);
+  assert.match(element('order-confirmation-number').textContent,/Simulação concluída/);
+});
+
+test('private preview denies expired sessions without fetching or showing the public catalog', async()=>{
+  const {client,element}=loadClient();
+  const calls=[];
+  client.privatePreview=true;
+  client.fetchPublic=async path=>{calls.push(path);throw new Error('http_401')};
+  client.renderPromotions=()=>{};client.renderFeatured=()=>{};client.renderCatalog=()=>{};client.decoratePromotionPrices=()=>{};
+  await client.refresh();
+  assert.deepEqual(calls,['/public/storefront']);
+  assert.equal(client.apiActive,false);
+  assert.equal(client.products.length,0);
+  assert.match(element('service-notice').textContent,/Acesso restrito/);
 });

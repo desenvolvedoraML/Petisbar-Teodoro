@@ -1,6 +1,8 @@
+import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { config } from '../config.js';
+import { requirePermission } from '../middleware/auth.js';
 import { pricesMatch, roundMoney, stockAllowsOrder } from '../services/order-pricing.js';
 import { calculatePromotions, couponCanStack } from '../services/promotions.js';
 import { reserveOrderStock } from '../services/order-stock-reservations.js';
@@ -86,7 +88,13 @@ export default async function publicOrderRoutes(app) {
     deliveryZones: { defaultFee: null, zones: [] },
     highDemand: false,
   };
-  app.get('/public/storefront', async (request, reply) => {
+  const previewAccess={preHandler:requirePermission('catalog.read')};
+  app.get('/storefront-preview/cardapio',previewAccess,async (request,reply)=>{
+    const source=await readFile(new URL('../../../cardapio.html',import.meta.url),'utf8');
+    return reply.header('Cache-Control','no-store').header('X-Robots-Tag','noindex, nofollow')
+      .type('text/html; charset=utf-8').send(source.replace('<head>','<head>\n  <base href="/">'));
+  });
+  const storefrontHandler=privatePreview=>async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const keys = ['horario','storefront.minimumOrder', 'storefront.deliveryTime', 'storefront.isOpen', 'storefront.hours', 'storefront.paymentMethods', 'storefront.promotions', 'storefront.whatsapp', 'storefront.allowOrdersWithoutStockForTesting', 'storefront.deliveryZones', 'storefront.highDemand'];
     const { rows } = await app.db.query('SELECT key,value FROM app_settings WHERE key = ANY($1::text[])', [keys]);
@@ -104,11 +112,13 @@ export default async function publicOrderRoutes(app) {
       paymentMethods: Array.isArray(values['storefront.paymentMethods']) ? values['storefront.paymentMethods'] : defaultStorefront.paymentMethods,
       promotions: Array.isArray(values['storefront.promotions']) ? values['storefront.promotions'] : defaultStorefront.promotions,
       whatsapp: String(values['storefront.whatsapp'] ?? defaultStorefront.whatsapp),
-      allowOrdersWithoutStockForTesting: values['storefront.allowOrdersWithoutStockForTesting'] === true,
+      allowOrdersWithoutStockForTesting: privatePreview || values['storefront.allowOrdersWithoutStockForTesting'] === true,
       highDemand: values['storefront.highDemand'] === true,
       deliveryZones: { defaultFee: null, zones: (values['storefront.deliveryZones']?.zones || []).map(zone=>({prefixo:zone.prefixo,nome:zone.nome})) },
     } };
-  });
+  };
+  app.get('/public/storefront', storefrontHandler(false));
+  app.get('/storefront-preview/storefront', previewAccess, storefrontHandler(true));
   // O cardápio e o fechamento usam os mesmos dados de produto e estoque.
   app.get('/public/catalog', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -140,22 +150,26 @@ export default async function publicOrderRoutes(app) {
     return {data:{code:coupon.code,discount:amount,subtotalNormal:priced.subtotal,promotionDiscount:priced.promotionDiscount,description:`${Number(coupon.discount_percent)}% de desconto${coupon.max_discount?` (máximo R$ ${Number(coupon.max_discount).toFixed(2)})`:''}`, promotions:priced.promotions.map(p=>({code:p.code,name:p.name,discount:p.discount}))}};
   });
 
-  app.post('/public/orders', {config:{rateLimit:{max:10,timeWindow:'1 minute'}}}, async (request,reply) => {
+  const publicOrderHandler=privatePreview=>async (request,reply) => {
+    if(privatePreview)reply.header('Cache-Control','no-store');
     const parsed=orderSchema.safeParse(request.body); if(!parsed.success)return reply.code(400).send({error:'validation_error',details:parsed.error.flatten()});
     const input=parsed.data; if(input.website)return reply.code(400).send({error:'invalid_request'});
-    await optionalCustomerAuthenticate(request);
+    if(!privatePreview)await optionalCustomerAuthenticate(request);
     const rawIdempotencyKey=request.headers['idempotency-key'];
     const idempotencyKey=typeof rawIdempotencyKey==='string'&&idempotencySchema.safeParse(rawIdempotencyKey).success?rawIdempotencyKey:null;
-    const requestHash=createHash('sha256').update(JSON.stringify(input)).digest('hex');
     const phone=normalizePhone(input.customer.phone); if(!validPhone(phone))return reply.code(400).send({error:'invalid_phone'});
     if(input.fulfillmentType==='entrega'&&(!input.address.postalCode||!input.address.city||!input.address.street||!input.address.number||!input.address.district))return reply.code(400).send({error:'delivery_address_required'});
     const client=await app.db.connect();
     try {
-      await client.query('BEGIN');
-      // Serializa a ativação do modo com qualquer checkout em andamento, inclusive quando a chave ainda não existe.
-      await client.query('SELECT pg_advisory_xact_lock_shared(20261029,1)');
-      const testStockResult=await client.query("SELECT value FROM app_settings WHERE key='storefront.allowOrdersWithoutStockForTesting' FOR SHARE");
-      const testStockMode=testStockResult.rows[0]?.value===true;
+      await client.query(privatePreview?'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY':'BEGIN');
+      let testStockMode=privatePreview;
+      if(!privatePreview){
+        // Serializa a ativação do modo com qualquer checkout público em andamento.
+        await client.query('SELECT pg_advisory_xact_lock_shared(20261029,1)');
+        const testStockResult=await client.query("SELECT value FROM app_settings WHERE key='storefront.allowOrdersWithoutStockForTesting' FOR SHARE");
+        testStockMode=testStockResult.rows[0]?.value===true;
+      }
+      const settingsLock=privatePreview?'':' FOR SHARE';
       if(input.expectedTestMode===true&&!testStockMode){await client.query('ROLLBACK');return reply.code(409).send({error:'test_mode_changed'});}
       const requestHash=createHash('sha256').update(JSON.stringify(input)).digest('hex');
       if(!testStockMode){
@@ -178,28 +192,28 @@ export default async function publicOrderRoutes(app) {
           return reply.code(201).send(previous.rows[0].response);
         }
       }
-      const storefrontResult=await client.query("SELECT key,value FROM app_settings WHERE key=ANY($1::text[]) FOR SHARE",[['horario','storefront.isOpen','storefront.hours','storefront.deliveryZones']]);
+      const storefrontResult=await client.query("SELECT key,value FROM app_settings WHERE key=ANY($1::text[])"+settingsLock,[['horario','storefront.isOpen','storefront.hours','storefront.deliveryZones']]);
       const storefrontValues=Object.fromEntries(storefrontResult.rows.map(row=>[row.key,row.value]));
-      const priced=await calculatePromotions(client,input.items,input.combos,{lock:true,fulfillmentType:input.fulfillmentType}); if(priced.error){await client.query('ROLLBACK');return reply.code(409).send({error:priced.error,details:priced});}
+      const priced=await calculatePromotions(client,input.items,input.combos,{lock:!privatePreview,fulfillmentType:input.fulfillmentType}); if(priced.error){await client.query('ROLLBACK');return reply.code(409).send({error:priced.error,details:priced});}
       if(!pricesMatch(input.items,priced)){await client.query('ROLLBACK');return reply.code(409).send({error:'catalog_changed'});}
       const manuallyEnabled=storefrontValues['storefront.isOpen']===undefined?defaultStorefront.isOpen:Boolean(storefrontValues['storefront.isOpen']);
       const hours=String(storefrontValues['storefront.hours']??defaultStorefront.hours);
       const deliveryZones=storefrontValues['storefront.deliveryZones'] && typeof storefrontValues['storefront.deliveryZones']==='object' ? storefrontValues['storefront.deliveryZones'] : defaultStorefront.deliveryZones;
       const acceptance=storefrontAcceptance(manuallyEnabled,storefrontValues.horario||hours);
       if(!testStockMode&&!acceptance.open){await client.query('ROLLBACK');return reply.code(409).send({error:'store_closed',reason:acceptance.reason});}
-      const paymentResult=await client.query("SELECT value FROM app_settings WHERE key='storefront.paymentMethods' FOR SHARE");
+      const paymentResult=await client.query("SELECT value FROM app_settings WHERE key='storefront.paymentMethods'"+settingsLock);
       const paymentMethods=Array.isArray(paymentResult.rows[0]?.value)?paymentResult.rows[0].value:defaultStorefront.paymentMethods;
       if(!paymentMethods.includes(input.paymentMethod)){await client.query('ROLLBACK');return reply.code(409).send({error:'payment_unavailable'});}
-      const minimumResult=await client.query("SELECT value FROM app_settings WHERE key='storefront.minimumOrder' FOR SHARE");
+      const minimumResult=await client.query("SELECT value FROM app_settings WHERE key='storefront.minimumOrder'"+settingsLock);
       const minimumOrder=Number(minimumResult.rows[0]?.value ?? 20);
       if(priced.subtotal<minimumOrder){await client.query('ROLLBACK');return reply.code(422).send({error:'minimum_order_not_met',minimumOrder});}
       if(priced.items.some(item=>['Drinks','Cervejas'].includes(item.category))&&!input.adultConfirmed){await client.query('ROLLBACK');return reply.code(400).send({error:'adult_confirmation_required'});}
       if(!stockAllowsOrder(priced.items,testStockMode)){await client.query('ROLLBACK');return reply.code(409).send({error:'insufficient_stock'});}
       let coupon=null,couponDiscount=0;
-      if(input.couponCode){if(!couponCanStack(priced)){await client.query('ROLLBACK');return reply.code(409).send({error:'coupon_not_combinable'});}coupon=await findCoupon(client,input.couponCode,true);if(!coupon){await client.query('ROLLBACK');return reply.code(404).send({error:'coupon_not_found'});}const reason=await couponEligibility(client,coupon,phone);if(reason){await client.query('ROLLBACK');return reply.code(409).send({error:reason});}couponDiscount=discountFor(coupon,Math.max(0,priced.subtotal-priced.promotionDiscount));}
+      if(input.couponCode){if(!couponCanStack(priced)){await client.query('ROLLBACK');return reply.code(409).send({error:'coupon_not_combinable'});}coupon=await findCoupon(client,input.couponCode,!privatePreview);if(!coupon){await client.query('ROLLBACK');return reply.code(404).send({error:'coupon_not_found'});}const reason=await couponEligibility(client,coupon,phone);if(reason){await client.query('ROLLBACK');return reply.code(409).send({error:reason});}couponDiscount=discountFor(coupon,Math.max(0,priced.subtotal-priced.promotionDiscount));}
       const discountBeforeLoyalty=roundMoney(priced.promotionDiscount+couponDiscount);
       let loyaltyDiscount=0;
-      if(input.useLoyalty && request.customer?.id){
+      if(!privatePreview && input.useLoyalty && request.customer?.id){
         await client.query('SELECT pg_advisory_xact_lock(71652202)');
         const balance = await redeemableLoyaltyBalance(client, request.customer.id);
         if (balance === null) {
@@ -263,7 +277,10 @@ export default async function publicOrderRoutes(app) {
       }
       return reply.code(201).send(response);
     } catch(error){await client.query('ROLLBACK');if(error.code==='23505'&&error.constraint?.includes('coupon'))return reply.code(409).send({error:'coupon_already_used'});throw error;} finally{client.release();}
-  });
+  };
+  const checkoutRate={rateLimit:{max:10,timeWindow:'1 minute'}};
+  app.post('/public/orders', {config:checkoutRate}, publicOrderHandler(false));
+  app.post('/storefront-preview/orders', {...previewAccess,config:checkoutRate}, publicOrderHandler(true));
 
   app.get('/public/orders/track/:token', {config:{rateLimit:{max:30,timeWindow:'1 minute'}}}, async (request,reply) => {
     reply.header('Cache-Control','no-store');
