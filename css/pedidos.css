@@ -525,9 +525,41 @@
   color: var(--color-text-muted);
 }
 
+.kanban-card__fulfillment {
+  align-self: flex-start;
+  padding: 2px 7px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
 .kanban-card__items {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 2px 0;
+  list-style: none;
   font-size: 0.82rem;
   color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.kanban-card__item-detail,
+.kanban-card__item-note {
+  display: block;
+  margin-left: 0.75rem;
+}
+
+.kanban-card__item-detail {
+  color: var(--color-text-muted);
+}
+
+.kanban-card__item-note {
+  color: #f5c842;
+  font-weight: 600;
+  white-space: pre-wrap;
 }
 
 .kanban-card__obs {
