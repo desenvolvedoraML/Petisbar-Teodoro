@@ -57,6 +57,25 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       assert.equal(Number((await q('SELECT current_stock FROM ingredients WHERE id=$1',[ingredient])).rows[0].current_stock),1.5);
       await call('POST','/stock/movements',{tipo:'saida',ingredienteId:ingredient,quantidade:2,unidade:'kg',data:'2026-10-22'},true,409);
     });
+    await t.test('movimentação repetida após perda de resposta altera o saldo uma única vez',async()=>{
+      const item=ingredient+'-retry';
+      await call('POST','/ingredients',{id:item,nome:tag+' retry',categoria:'Teste',unidade:'kg',estoqueAtual:3,estoqueMinimo:0,custoUnitario:10},true,201);
+      const movement={requestKey:randomUUID(),tipo:'saida',ingredienteId:item,quantidade:1,unidade:'kg',data:'2026-10-22'};
+      const path='/api/v1/stock/movements';
+      const results=await Promise.all([movement,movement].map(payload=>app.inject({method:'POST',url:path,headers:{cookie},payload})));
+      assert.deepEqual(results.map(r=>r.statusCode).sort(),[200,201]);
+      assert.equal(results[0].json().data.id,results[1].json().data.id);
+      const same=await call('POST','/stock/movements',{...movement,tipo:'saída'},true,200);
+      assert.equal(same.data.id,results[0].json().data.id);
+      await call('POST','/stock/movements',{...movement,quantidade:2},true,409);
+      await call('POST','/stock/movements',movement,false,401);
+      assert.equal(Number((await q('SELECT current_stock FROM ingredients WHERE id=$1',[item])).rows[0].current_stock),2);
+      assert.equal((await q('SELECT 1 FROM stock_movements WHERE ingredient_id=$1',[item])).rowCount,1);
+      const newAttempt={...movement,requestKey:randomUUID(),quantidade:3};
+      await call('POST','/stock/movements',newAttempt,true,409);
+      await call('POST','/stock/movements',{...newAttempt,quantidade:1},true,201);
+      assert.equal(Number((await q('SELECT current_stock FROM ingredients WHERE id=$1',[item])).rows[0].current_stock),1);
+    });
     await t.test('foto e opções são gravadas atomicamente, recuperadas e protegidas por vínculo',async()=>{
       const variant=`v-${tag}`,owner=`o-${tag}`;
       await call('POST','/products',{id:variant,nome:tag+' variante',categoria:'Teste',precoVenda:15,estoqueAtual:10},true,201);
@@ -115,10 +134,27 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
     });
     await t.test('Pix pendente só libera após recurso confirmado e taxa não duplica',async()=>{
       const o=(await call('POST','/public/orders',publicOrder('Pix'),false,201)).data;assert.equal(o.status,'Aguardando Pagamento');
-      const id=`pay-${tag}`;await q("INSERT INTO order_payments(id,order_id,provider,method,status,gross_amount) VALUES($1,$2,'mercadopago','Pix','action_required',25)",[id,o.id]);
+      const track=`/public/orders/track/${o.trackingToken}`,pix=`/public/orders/${o.id}/pix`;
+      const request={trackingToken:o.trackingToken};
+      const tracked=await app.inject({method:'GET',url:'/api/v1'+track});
+      assert.equal(tracked.headers['cache-control'],'no-store');
+      assert.equal(tracked.json().data.pixState,'action');
+      assert.equal((await call('GET',`/public/orders/track/${order.trackingToken}`,undefined,false)).data.pixState,null);
+      await call('POST',pix,{trackingToken:order.trackingToken},false,404);
+      const id=`pay-${tag}`;await q("INSERT INTO order_payments(id,order_id,provider,method,status,gross_amount,qr_code) VALUES($1,$2,'mercadopago','Pix','action_required',25,'QR-SINTETICO')",[id,o.id]);
+      assert.deepEqual((await call('POST',pix,request,false)).data,(await call('POST',pix,request,false)).data);
+      assert.equal((await call('POST',pix,request,false)).data.qrCode,'QR-SINTETICO');
+      assert.equal((await call('GET',track,undefined,false)).data.qrCode,undefined);
+      await q("UPDATE order_payments SET status='expired' WHERE id=$1",[id]);
+      assert.equal((await call('GET',track,undefined,false)).data.pixState,'unavailable');
+      assert.deepEqual((await call('POST',pix,request,false)).data,{state:'unavailable'});
+      await q("UPDATE order_payments SET status='approved' WHERE id=$1",[id]);
+      assert.deepEqual((await call('POST',pix,request,false)).data,{state:'confirming'});
       const snapshot={status:'processed',statusDetail:'accredited',feeAmount:.25,payload:{external_reference:o.id,total_amount:'25.00',total_paid_amount:'25.00',live_mode:true}};
       const c=await db.connect();try{await c.query('BEGIN');await applyPaymentSnapshot(c,id,snapshot);await c.query('COMMIT');await c.query('BEGIN');await applyPaymentSnapshot(c,id,snapshot);await c.query('COMMIT');}finally{c.release();}
-       assert.equal((await q('SELECT status FROM orders WHERE id=$1',[o.id])).rows[0].status,'Pago');
+      assert.equal((await q('SELECT status FROM orders WHERE id=$1',[o.id])).rows[0].status,'Pago');
+      assert.equal((await call('GET',track,undefined,false)).data.pixState,'paid');
+      assert.deepEqual((await call('POST',pix,request,false)).data,{state:'paid'});
       assert.equal(Number((await q("SELECT count(*) FROM financial_entries WHERE effect_key=$1",[`payment-fee:${id}`])).rows[0].count),1);
     });
     await t.test('caixa concorrente, movimento repetido e fechamento auditável',async()=>{

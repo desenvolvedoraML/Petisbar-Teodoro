@@ -15,6 +15,22 @@ const EstoqueModule = {
   _produtos: [],
   _movimentacoes: [],
   _movementPending: false,
+  _movementKeys: new Map(),
+
+  _movementRequestKey(fingerprint) {
+    if (this._movementKeys.has(fingerprint)) return this._movementKeys.get(fingerprint);
+    let key;
+    try { key = sessionStorage.getItem(fingerprint); } catch {}
+    key ||= crypto.randomUUID();
+    this._movementKeys.set(fingerprint, key);
+    try { sessionStorage.setItem(fingerprint, key); } catch {}
+    return key;
+  },
+
+  _forgetMovementRequest(fingerprint) {
+    this._movementKeys.delete(fingerprint);
+    try { sessionStorage.removeItem(fingerprint); } catch {}
+  },
 
   async init() {
     this._serverMode = API.isServerMode();
@@ -498,25 +514,32 @@ const EstoqueModule = {
       if (this._movementPending) return;
       this._movementPending = true;
       try {
+        const input = { tipo, ingredienteId: ingId, quantidade: qty, unidade: un, motivo, data };
+        const bytes = new TextEncoder().encode(JSON.stringify([API.currentUser?.id, input]));
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+        const fingerprint = 'petisbar-stock-' + Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+        const requestKey = this._movementRequestKey(fingerprint);
         let movement;
         try {
-          movement = await API.createServerStockMovement({
-            tipo,
-            ingredienteId: ingId,
-            quantidade: qty,
-            unidade: un,
-            motivo,
-            data,
-          });
+          movement = await API.createServerStockMovement({ ...input, requestKey });
         } catch (error) {
           const messages = {
             ingredient_not_found: 'Ingrediente não encontrado.',
             insufficient_stock: 'Saldo disponível insuficiente. As quantidades reservadas para pedidos não podem ser retiradas.',
             incompatible_units: 'Unidade incompatível com o ingrediente.',
+            validation_error: 'Confira os campos da movimentação.',
           };
-          UI.toast(Object.hasOwn(messages, error.code) ? messages[error.code] : 'Não foi possível registrar a movimentação.', 'danger');
+          if (Object.hasOwn(messages, error.code)) {
+            this._forgetMovementRequest(fingerprint);
+            UI.toast(messages[error.code], 'danger');
+          } else if (error.code === 'stock_request_conflict') {
+            UI.toast('Confira o histórico antes de registrar de novo: esta tentativa já foi usada.', 'warning');
+          } else {
+            UI.toast('Não deu para confirmar se a movimentação foi salva. Tente novamente sem alterar os campos para não duplicar.', 'warning');
+          }
           return;
         }
+        this._forgetMovementRequest(fingerprint);
 
         UI.closeModal();
         UI.toast(`Movimentação registrada: ${tipo} de ${qty} ${un || movement.unidade}.`, 'success');

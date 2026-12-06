@@ -67,3 +67,11 @@
 .fulfillment-mode-banner>div{display:flex;gap:7px}.fulfillment-mode-banner button{min-height:36px;padding:6px 13px;border:1px solid var(--line);border-radius:9px;background:var(--raised);color:var(--white);font-weight:700;cursor:pointer}
 .fulfillment-mode-banner button[aria-pressed="true"]{border-color:var(--gold);background:var(--gold);color:#111}
 @media(max-width:520px){.fulfillment-mode-choices{grid-template-columns:1fr}.fulfillment-mode-banner{align-items:flex-start;flex-direction:column}.fulfillment-mode-banner>div{width:100%}.fulfillment-mode-banner button{flex:1}}
+
+.track-pix { margin-top: 16px; align-items: flex-start; flex-direction: column; }
+.track-pix h2, .track-pix p { margin: 0 0 8px; }
+.track-pix img { display: block; width: min(100%, 256px); height: auto; margin: 8px 0; padding: 8px; border-radius: 10px; background: #fff; }
+.track-pix label { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 30rem; margin: 8px 0; }
+.track-pix input { min-width: 0; width: 100%; padding: 8px; }
+.track-pix a { display: inline-block; margin: 8px 0; }
+.track-pix :is(#track-pix-load, #track-pix-copy) { min-height: 44px; }

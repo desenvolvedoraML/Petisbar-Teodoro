@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../js/modules/estoque.js', import.meta.url), 'utf8');
 
-function setup(api) {
+function setup(api, persisted = new Map()) {
   const input = {
     'mov-tipo': { value: 'entrada' },
     'mov-ing': { value: 'ing-teste' },
@@ -18,6 +19,9 @@ function setup(api) {
   let closed = 0;
   const context = vm.createContext({
     API: api,
+    crypto: webcrypto,
+    TextEncoder,
+    sessionStorage: { getItem: key => persisted.get(key), setItem: (key, value) => persisted.set(key, value), removeItem: key => persisted.delete(key) },
     UI: { toast: (message, kind) => notices.push({ message, kind }), closeModal: () => ++closed },
     document: { getElementById: id => input[id] },
   });
@@ -67,4 +71,30 @@ test('rejeição do servidor mantém formulário aberto e explica saldo reservad
   await fixture.stock._registrarMovimentacao();
   assert.equal(fixture.closed, 0);
   assert.ok(fixture.notices.some(({ message }) => message.includes('reservadas')));
+});
+
+test('resposta perdida reaproveita a mesma chave após recarregar, mas novo lançamento recebe outra', async () => {
+  const keys = [], persisted = new Map();
+  const api = {
+    currentUser: { id: 'usuario-teste' },
+    createServerStockMovement: async entry => {
+      keys.push(entry.requestKey);
+      if (keys.length === 1) throw new TypeError('failed to fetch');
+      return { id: 'mov-' + keys.length, unidade: 'kg' };
+    },
+    getServerIngredients: async () => [],
+    getServerStockMovements: async () => [],
+  };
+  const first = setup(api, persisted);
+  await first.stock._registrarMovimentacao();
+  assert.equal(first.closed, 0);
+  assert.ok(first.notices.some(({ message }) => message.includes('sem alterar os campos')));
+  const reloaded = setup(api, persisted);
+  await reloaded.stock._registrarMovimentacao();
+  assert.equal(reloaded.closed, 1);
+  await reloaded.stock._registrarMovimentacao();
+  assert.match(keys[0], /^[0-9a-f-]{36}$/);
+  assert.equal(keys[1], keys[0]);
+  assert.notEqual(keys[2], keys[1]);
+  assert.equal(persisted.size,0);
 });

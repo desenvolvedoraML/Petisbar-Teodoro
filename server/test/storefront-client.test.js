@@ -419,3 +419,11 @@ test('checkout removes stale loyalty rather than resubmitting without consent',a
   assert.equal(element('use-loyalty').checked,false);
   assert.match(toasts.join(' '),/confirme o pedido sem o desconto/i);
 });
+
+test('checkout não exibe código já pago mesmo se a resposta contiver um QR antigo',async()=>{
+  const {element,submit}=checkoutReplies([recordedResponse,[200,{data:{state:'paid',qrCode:'NAO-PAGAR',qrCodeBase64:'YWJj'}}]]);
+  await submit();
+  assert.match(element('pix-payment-help').textContent,/Pagamento confirmado/);
+  assert.equal(element('pix-qr').classList.contains('hidden'),true);
+  assert.equal(element('pix-copy').value,'');
+});

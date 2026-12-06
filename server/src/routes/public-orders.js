@@ -7,6 +7,7 @@ import { reserveOrderStock } from '../services/order-stock-reservations.js';
 import { hashToken, optionalCustomerAuthenticate } from '../middleware/customer-auth.js';
 import { storefrontAcceptance } from '../services/storefront-hours.js';
 import { sendCustomerEmail } from '../services/customer-email.js';
+import { publicPixState } from '../services/public-pix-state.js';
 import { withSellableProductStock } from '../services/product-stock.js';
 
 const optionSchema = z.record(z.string().regex(/^[a-z][a-zA-Z0-9_-]{0,39}$/),z.unknown()).default({});
@@ -265,9 +266,10 @@ export default async function publicOrderRoutes(app) {
   });
 
   app.get('/public/orders/track/:token', {config:{rateLimit:{max:30,timeWindow:'1 minute'}}}, async (request,reply) => {
+    reply.header('Cache-Control','no-store');
     const token=String(request.params.token||'');
     if(!/^[a-f0-9]{32,128}$/i.test(token))return reply.code(404).send({error:'tracking_not_found'});
-    const result=await app.db.query(`SELECT o.id,o.order_number,o.status,o.created_at,o.subtotal,o.delivery_fee,o.discount,o.total,o.payment_method,o.fulfillment_type,ot.id AS token_id FROM order_tracking_tokens ot JOIN orders o ON o.id=ot.order_id WHERE ot.token_hash=$1 AND ot.revoked_at IS NULL AND ot.expires_at>now()`,[hashToken(token)]);
+    const result=await app.db.query(`SELECT o.id,o.order_number,o.status,o.created_at,o.subtotal,o.delivery_fee,o.discount,o.total,o.payment_method,o.fulfillment_type,ot.id AS token_id,p.status AS pix_status FROM order_tracking_tokens ot JOIN orders o ON o.id=ot.order_id LEFT JOIN order_payments p ON p.order_id=o.id AND o.payment_method='Pix' WHERE ot.token_hash=$1 AND ot.revoked_at IS NULL AND ot.expires_at>now()`,[hashToken(token)]);
     if(!result.rowCount)return reply.code(404).send({error:'tracking_not_found'});
     const order=result.rows[0];
     await app.db.query('UPDATE order_tracking_tokens SET last_used_at=now() WHERE id=$1',[order.token_id]);
@@ -275,7 +277,7 @@ export default async function publicOrderRoutes(app) {
       app.db.query('SELECT name,quantity,unit_price,subtotal,options FROM order_items WHERE order_id=$1 ORDER BY id',[order.id]),
       app.db.query('SELECT status,previous_status,created_at FROM order_status_history WHERE order_id=$1 ORDER BY created_at,id',[order.id]),
     ]);
-    delete order.token_id;
-    return {data:{...order,items:items.rows,history:history.rows}};
+    const {token_id,pix_status,...publicOrder}=order;
+    return {data:{...publicOrder,pixState:publicPixState(publicOrder,{status:pix_status}),items:items.rows,history:history.rows}};
   });
 }

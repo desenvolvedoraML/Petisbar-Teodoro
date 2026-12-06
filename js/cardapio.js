@@ -388,6 +388,10 @@ const Cardapio = {
       if(this.pixRequest!==request)return;
       if(!response.ok||!body.data)throw new Error('pix_unavailable');
       const payment=body.data;
+      const messageForState={paid:'Pagamento confirmado.',confirming:'Pagamento em confirmação. Consulte o acompanhamento do pedido.',unavailable:'Este Pix não está mais disponível. Consulte o acompanhamento do pedido.'};
+      if(Object.hasOwn(messageForState,payment.state)){
+        help.textContent=messageForState[payment.state];return;
+      }
       if(typeof payment.qrCodeBase64==='string'&&/^[A-Za-z0-9+/=]+$/.test(payment.qrCodeBase64)){
         qr.src=`data:image/png;base64,${payment.qrCodeBase64}`;
         qr.classList.remove('hidden');
@@ -447,7 +451,8 @@ const Cardapio = {
       document.getElementById('pix-payment')?.classList.add('hidden');
       this.cart.clear();this.productOptions.clear();this.flavoredIce.clear();this.combos.clear();this.coupon=null;this.quote=null;sessionStorage.removeItem('petisbar-pending-order');
       this.renderPromotions();this.renderCatalog();this.renderCart();this.openCart(false);
-      if(body.data.trackingToken)localStorage.setItem('petisbar.lastTrackingToken',body.data.trackingToken);
+      // The order has already been accepted even if the browser blocks local storage.
+      if(body.data.trackingToken)try{localStorage.setItem('petisbar.lastTrackingToken',body.data.trackingToken)}catch{}
       const confirmationNumber=document.getElementById('order-confirmation-number'),confirmation=document.getElementById('order-confirmation'),confirmationMessage=confirmation?.querySelector('span'),trackingLink=confirmation?.querySelector('a[href="./pages/pedido.html"]');
       if(body.data.simulated){
         if(confirmationNumber)confirmationNumber.textContent='Simulação concluída';

@@ -265,6 +265,7 @@ const API = {
   async createServerStockMovement(movement) {
     const saved = (await this._request('/stock/movements', {
       method: 'POST',
+      signal: AbortSignal.timeout(15000),
       body: JSON.stringify(movement),
     })).data;
     return { ...saved, data: String(saved.data || '').slice(0, 10) };
