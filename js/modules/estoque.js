@@ -14,6 +14,7 @@ const EstoqueModule = {
   _ingredientes: [],
   _produtos: [],
   _movimentacoes: [],
+  _movementPending: false,
 
   async init() {
     this._serverMode = API.isServerMode();
@@ -494,27 +495,48 @@ const EstoqueModule = {
     if (!ingId || !qty || qty <= 0 || !data) { UI.toast('Preencha todos os campos.', 'error'); return; }
 
     if (this._serverMode) {
+      if (this._movementPending) return;
+      this._movementPending = true;
       try {
-        const movement = await API.createServerStockMovement({
-          tipo,
-          ingredienteId: ingId,
-          quantidade: qty,
-          unidade: un,
-          motivo,
-          data,
-        });
-        const [ingredientes, movimentacoes] = await Promise.all([
+        let movement;
+        try {
+          movement = await API.createServerStockMovement({
+            tipo,
+            ingredienteId: ingId,
+            quantidade: qty,
+            unidade: un,
+            motivo,
+            data,
+          });
+        } catch (error) {
+          const messages = {
+            ingredient_not_found: 'Ingrediente não encontrado.',
+            insufficient_stock: 'Saldo disponível insuficiente. As quantidades reservadas para pedidos não podem ser retiradas.',
+            incompatible_units: 'Unidade incompatível com o ingrediente.',
+          };
+          UI.toast(Object.hasOwn(messages, error.code) ? messages[error.code] : 'Não foi possível registrar a movimentação.', 'danger');
+          return;
+        }
+
+        UI.closeModal();
+        UI.toast(`Movimentação registrada: ${tipo} de ${qty} ${un || movement.unidade}.`, 'success');
+        this._movimentacoes = [movement, ...this._movimentacoes.filter(item => item.id !== movement.id)];
+
+        const [ingredientes, movimentacoes] = await Promise.allSettled([
           API.getServerIngredients(),
           API.getServerStockMovements(),
         ]);
-        this._ingredientes = ingredientes;
-        this._movimentacoes = movimentacoes.length ? movimentacoes : [movement, ...this._movimentacoes];
-        UI.closeModal();
-        UI.toast(`Movimentação registrada: ${tipo} de ${qty} ${un || movement.unidade}.`, 'success');
+        if (ingredientes.status === 'fulfilled') this._ingredientes = ingredientes.value;
+        if (movimentacoes.status === 'fulfilled' && movimentacoes.value.some(item => item.id === movement.id)) {
+          this._movimentacoes = movimentacoes.value;
+        }
+        if (ingredientes.status === 'rejected' || movimentacoes.status === 'rejected') {
+          UI.toast('A movimentação foi salva, mas a consulta falhou. Atualize a página para conferir o saldo e o histórico.', 'warning');
+        }
         this._render();
         this._bindEvents();
-      } catch (error) {
-        UI.toast(error.code === 'ingredient_not_found' ? 'Ingrediente não encontrado.' : 'Não foi possível registrar a movimentação.', 'danger');
+      } finally {
+        this._movementPending = false;
       }
       return;
     }
