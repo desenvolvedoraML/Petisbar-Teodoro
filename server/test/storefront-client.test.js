@@ -278,3 +278,60 @@ test('combo de escolhas exibe desconto e calcula os mesmos centavos sem acrésci
   assert.match(element('combo-catalog').innerHTML,/Desconto aplicado nos itens escolhidos/);
   assert.doesNotMatch(element('combo-catalog').innerHTML,/A partir de R\$.*0,00/);
 });
+
+test('Pedir novamente respects stock across variants and never inserts a zero or negative cart line', () => {
+  const { client } = loadClient();
+  const product = {id:'stock-product',current_stock:2,sale_price:25};
+  client.products = [product];
+  client.addReorderItem({productId:product.id,quantity:2,options:{flavor:'banana'}});
+  client.addReorderItem({productId:product.id,quantity:1,options:{flavor:'morango'}});
+  assert.deepEqual([...client.cart.values()], [2]);
+  product.current_stock = 1;
+  client.addReorderItem({productId:product.id,quantity:1,options:{flavor:'morango'}});
+  assert.deepEqual([...client.cart.values()], [2]);
+  product.current_stock = 4;
+  client.addReorderItem({productId:product.id,quantity:8,options:{flavor:'morango'}});
+  assert.deepEqual([...client.cart.values()], [2,2]);
+});
+
+test('a late coupon response does not update a changed phone or cart', async () => {
+  for (const mutation of ['phone','cart','fulfillment','code']) {
+    const { client, context, element } = loadClient();
+    const fields = element('checkout-form').elements = {couponCode:{value:'INICIAL'},phone:{value:'21999999999'}};
+    const actions = {};
+    client.apiActive=true;
+    client.endpoint = url=>url;
+    client.fulfillmentType='entrega';
+    let quantity=1;
+    client.cartPayloadItems=()=>[{productId:'batata',quantity}];
+    context.fetch=()=>new Promise(resolve=>{actions.resolve=resolve});
+    const pending=client.applyCoupon();
+    if(mutation==='phone')fields.phone.value='21988888888';
+    if(mutation==='cart')quantity=2;
+    if(mutation==='fulfillment')client.fulfillmentType='retirada';
+    if(mutation==='code')fields.couponCode.value='OUTRO';
+    actions.resolve({ok:true,json:async()=>({data:{code:'INICIAL',discount:4,description:'R$ 4',subtotalNormal:20,promotionDiscount:0}})});
+    await pending;
+    assert.equal(client.coupon,null);
+    assert.equal(client.quote,null);
+    assert.match(element('coupon-status').textContent,/Pedido alterado/);
+    assert.equal(element('coupon-apply').disabled,false);
+  }
+});
+
+test('an unchanged checkout still accepts a valid coupon', async () => {
+  const { client, context, element } = loadClient();
+  element('checkout-form').elements={couponCode:{value:'inicial'},phone:{value:'21999999999'}};
+  client.apiActive=true;
+  client.endpoint=url=>url;
+  client.fulfillmentType='retirada';
+  client.cartPayloadItems=()=>[{productId:'batata',quantity:1}];
+  context.fetch=async (url,request)=>{
+    assert.equal(url,'/public/coupons/validate');
+    assert.equal(JSON.parse(request.body).code,'INICIAL');
+    return {ok:true,json:async()=>({data:{code:'INICIAL',discount:4,description:'R$ 4',subtotalNormal:20,promotionDiscount:0}})};
+  };
+  await client.applyCoupon();
+  assert.equal(client.coupon.code,'INICIAL');
+  assert.equal(client.coupon.discount,4);
+});

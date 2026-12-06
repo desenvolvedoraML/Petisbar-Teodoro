@@ -144,8 +144,16 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
     });
     await t.test('combo com substituição de refrigerante, orçamento e pedido usam o mesmo preço',async()=>{
       await call('PUT','/settings',{'storefront.allowOrdersWithoutStockForTesting':true});
+      // Commercial presets deliberately remain draft on clean databases. Supply a test-only
+      // CMV estimate for the seeded catalog and exercise activation through the ERP API.
+      const code='COMBO-BATATA-RECHEADA';
+      const seeded=(await q('SELECT id FROM promotions WHERE code=$1',[code])).rows[0];
+      assert.ok(seeded,'a fixture do combo deve existir após as migrações');
+      await q('UPDATE promotions SET cmv_estimate_percent=$2 WHERE id=$1',[seeded.id,30]);
+      const activated=await call('PATCH',`/promotions/${seeded.id}/status`,{active:true});
+      assert.equal(activated.data.active,true);
       const promotions=(await call('GET','/public/promotions',undefined,false)).data;
-      const promo=promotions.find(p=>p.code==='COMBO-BATATA-RECHEADA');assert.ok(promo);
+      const promo=promotions.find(p=>p.code===code);assert.ok(promo);
       assert.equal(promo.combo_price,null);assert.equal(Number(promo.discount_percent),5);
       const selections=promo.groups.map(g=>({groupId:g.id,items:Array.from({length:g.requiredQuantity},()=>({productId:g.products[0].id,quantity:1,options:g.products[0].id==='p-ref001'?{sodaFlavor:'coca-cola'}:{}}))}));
       const cart={items:[],combos:[{promotionId:promo.id,selections}]};
