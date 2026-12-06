@@ -111,6 +111,44 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       await call('PATCH',`/purchases/${draft.data.id}/status`,{status:'Recebido'},true,409);
     });
     const publicOrder=(paymentMethod='Cartão na entrega')=>({idempotencyKey:randomUUID(),customer:{name:tag,phone:'21999999999'},fulfillmentType:'retirada',paymentMethod,items:[{productId:product,quantity:1,expectedUnitPrice:25,options:{}}]});
+    await t.test('prévia privada usa preços reais e simula com a loja fechada sem registrar nada',async()=>{
+      const id='p-preview-'+tag;
+      const item={id,nome:tag+' prévia',categoria:'Teste',precoVenda:26,estoqueAtual:0};
+      await call('POST','/products',item,true,201);
+      await call('PUT','/settings',{'storefront.isOpen':false,'storefront.minimumOrder':1,'storefront.allowOrdersWithoutStockForTesting':false});
+      await call('GET','/storefront-preview/storefront',undefined,false,401);
+      await call('GET','/storefront-preview/cardapio',undefined,false,401);
+      const page=await app.inject({method:'GET',url:'/api/v1/storefront-preview/cardapio',headers:{cookie}});
+      assert.equal(page.statusCode,200);
+      assert.match(page.headers['content-type'],/text\/html/);
+      assert.equal(page.headers['cache-control'],'no-store');
+      assert.match(page.body,/<base href="\/">/);
+      assert.match(page.body,/Cardápio privado de teste/);
+      assert.equal((await call('GET','/storefront-preview/storefront')).data.allowOrdersWithoutStockForTesting,true);
+      const original=(await call('GET','/public/storefront',undefined,false)).data;
+      assert.equal(original.isOpen,false);
+      assert.equal(original.allowOrdersWithoutStockForTesting,false);
+      const payload={...publicOrder('Pix'),items:[{productId:id,quantity:1,expectedUnitPrice:26}]};
+      await call('POST','/storefront-preview/orders',payload,false,401);
+      await call('POST','/public/orders',payload,false,409);
+      const tables=['orders','order_payments','stock_movements','order_stock_reservations','order_tracking_tokens','public_order_idempotency','coupon_redemptions'];
+      const counts=async()=>Promise.all(tables.map(async name=>(await q('SELECT count(*) FROM '+name)).rows[0].count));
+      const before=await counts();
+      const seq=(await q('SELECT last_value,is_called FROM order_number_seq')).rows[0];
+      const preview=await call('POST','/storefront-preview/orders',payload);
+      assert.equal(preview.data.simulated,true);
+      assert.equal(preview.data.total,26);
+      assert.equal(preview.data.trackingToken,undefined);
+      await call('POST','/products',{...item,precoVenda:33},true,201);
+      await call('POST','/storefront-preview/orders',payload,true,409);
+      const current=(await call('GET','/public/catalog',undefined,false)).data.find(p=>p.id===id);
+      assert.equal(Number(current.sale_price),33);
+      const updated=await call('POST','/storefront-preview/orders',{...payload,items:[{...payload.items[0],expectedUnitPrice:33}]});
+      assert.equal(updated.data.total,33);
+      assert.deepEqual(await counts(),before);
+      assert.deepEqual((await q('SELECT last_value,is_called FROM order_number_seq')).rows[0],seq);
+      assert.equal((await call('GET','/public/storefront',undefined,false)).data.isOpen,false);
+    });
     // Keep the acceptance fixture open across midnight and late-night test runs.
     // Production still validates its actual configured schedule.
     const clockParts=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
@@ -254,7 +292,7 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       const login=await app.inject({method:'POST',url:'/api/v1/auth/login',payload:{email:`${tag}-restricted@example.invalid`,password:tag}});
       assert.equal(login.statusCode,200);
       const adminCookie=cookie;cookie=login.headers['set-cookie'].split(';')[0];
-      try{await call('GET','/finance/entries',undefined,true,403);await call('POST','/operations/cash/open',{id:randomUUID(),amount:10},true,403);await call('POST','/products',{},true,403);}
+      try{await call('GET','/finance/entries',undefined,true,403);await call('GET','/storefront-preview/storefront',undefined,true,403);await call('POST','/storefront-preview/orders',publicOrder(),true,403);await call('POST','/operations/cash/open',{id:randomUUID(),amount:10},true,403);await call('POST','/products',{},true,403);}
       finally{cookie=adminCookie;}
     });
   }finally{await app.close();await db.end();}
