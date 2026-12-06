@@ -53,5 +53,141 @@ test('Production cards identify explicit pickup without assuming fulfillment on 
 test('Production page loads the updated styles and module', () => {
   const page = readFrontend('pages/producao.html');
   assert.match(page, /pedidos\.css\?v=20261206-1/);
-  assert.match(page, /modules\/producao\.js\?v=20261206-1/);
+  assert.match(page, /modules\/producao\.js\?v=20261206-2/);
+});
+
+
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const order = (id, name, status = 'Novo') => ({
+  id, orderNumber: id, clientName: name, status, createdAt: new Date().toISOString(), items: [],
+});
+
+async function bootRefresh(getServerOrders, updateServerOrderStatus) {
+  const root = { innerHTML: '' };
+  let columnRenders = 0;
+  const columns = {
+    set innerHTML(html) { this.html = html; columnRenders++; },
+    get innerHTML() { return this.html; },
+    contains: () => false,
+    querySelectorAll: () => [],
+  };
+  const listeners = {};
+  const toasts = [];
+  const status = { textContent: '' };
+  const refreshButton = { addEventListener: (_name, click) => { listeners.click = click; } };
+  const search = { value: '', addEventListener: () => {} };
+  const elements = { 'producao-board': root, 'production-columns': columns, 'production-sync': status, 'production-search': search, 'btn-refresh-board': refreshButton };
+  const doc = {
+    hidden: false, activeElement: search, getElementById: id => elements[id],
+    querySelectorAll: () => [], addEventListener: (name, handler) => { listeners[name] = handler; },
+  };
+  const timers = new Map();
+  let seq = 0;
+  const board = loadBoard({
+    API: { getServerOrders, updateServerOrderStatus, getServerSettings: async () => ({}), isServerMode: () => true, hasPermission: () => true },
+    document: doc, nextStatus: () => 'Em Produção', UI: { toast: text => toasts.push(text) },
+    setInterval: (tick, period) => { assert.equal(period, 30000); timers.set(++seq, tick); return seq; },
+    clearInterval: id => timers.delete(id),
+  });
+  await board.init();
+  return {
+    board, root, columns, search, doc, status, toasts, listeners, timers,
+    tick: () => timers.forEach(fn => fn()),
+    renders: () => columnRenders,
+  };
+}
+
+test('Production auto-sync coalesces slow scheduled and manual reads and only redraws Kanban columns', async () => {
+  let reads = 0;
+  const pending = deferred();
+  const ui = await bootRefresh(() => ++reads === 1 ? [order('1', 'Ana')] : pending.promise);
+  assert.match(ui.root.innerHTML, /Ana/);
+  assert.match(ui.status.textContent, /Sincronizado às/);
+  const originalRoot = ui.root.innerHTML;
+  ui.search.value = 'Mar';
+  ui.board._search = ui.search.value;
+  ui.tick();
+  ui.tick();
+  const manual = ui.listeners.click();
+  await flush();
+  assert.equal(reads, 2);
+  pending.resolve([order('2', 'Maria'), order('3', 'João')]);
+  await manual;
+  assert.match(ui.columns.innerHTML, /Maria/);
+  assert.doesNotMatch(ui.columns.innerHTML, /João/);
+  assert.equal(ui.renders(), 1);
+  assert.equal(ui.root.innerHTML, originalRoot);
+  assert.equal(ui.doc.activeElement, ui.search);
+  assert.equal(ui.search.value, 'Mar');
+  ui.tick();
+  await flush();
+  assert.equal(ui.renders(), 1, 'unchanged lists should not replace column content');
+});
+
+test('Production auto-sync pauses hidden tabs and skips routing, then resumes on visibility', async () => {
+  let reads = 0;
+  const orders = [order('1', 'Ana')];
+  const ui = await bootRefresh(async () => { reads++; return orders; });
+  ui.board._view = 'routing';
+  ui.tick();
+  await flush();
+  assert.equal(reads, 1);
+  assert.equal(ui.renders(), 0);
+  ui.doc.hidden = true;
+  ui.listeners.visibilitychange();
+  assert.equal(ui.timers.size, 0);
+  ui.board._view = 'kanban';
+  ui.doc.hidden = false;
+  ui.listeners.visibilitychange();
+  await flush();
+  assert.equal(reads, 2);
+  assert.equal(ui.timers.size, 1);
+});
+
+test('Production auto-sync keeps last good cards on failure; only manual failure shows a toast', async () => {
+  let fail = false;
+  const orders = [order('1', 'Ana')];
+  const ui = await bootRefresh(async () => {
+    if (fail) throw new Error('offline');
+    return orders;
+  });
+  fail = true;
+  ui.tick();
+  await flush();
+  assert.equal(ui.board._orders[0].clienteNome, 'Ana');
+  assert.equal(ui.renders(), 0);
+  assert.match(ui.status.textContent, /Sem atualização/);
+  assert.deepEqual(ui.toasts, []);
+  await ui.listeners.click();
+  assert.match(ui.toasts[0], /últimos pedidos exibidos foram mantidos/);
+  fail = false;
+  ui.tick();
+  await flush();
+  assert.match(ui.status.textContent, /Sincronizado às/);
+});
+
+test('Production auto-sync ignores an older list response after an order status action', async () => {
+  let reads = 0;
+  const stale = deferred();
+  const write = deferred();
+  const originalOrder = order('1', 'Ana');
+  const ui = await bootRefresh(() => ++reads === 1 ? [originalOrder] : stale.promise, () => write.promise);
+  ui.tick();
+  await flush();
+  assert.equal(reads, 2);
+  const advance = ui.board._avancar('1');
+  ui.tick();
+  await flush();
+  assert.equal(reads, 2);
+  write.resolve({ ...originalOrder, status: 'Em Produção' });
+  await advance;
+  stale.resolve([originalOrder]);
+  await flush();
+  assert.equal(ui.board._orders[0].status, 'Em Produção');
+  assert.equal(ui.renders(), 0, 'stale response should not touch the columns');
 });
