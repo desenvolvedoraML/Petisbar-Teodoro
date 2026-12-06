@@ -67,7 +67,7 @@
         <div id="coupon-section" class="coupon-section hidden">
           <label for="coupon-code">Cupom de desconto</label>
           <div class="coupon-row"><input id="coupon-code" name="couponCode" maxlength="40" autocomplete="off" placeholder="Digite seu cupom"><button id="coupon-apply" type="button">Aplicar</button></div>
-          <label class="loyalty-check"><input id="use-loyalty" name="useLoyalty" type="checkbox"> Usar saldo de fidelidade (login necessário)</label>
+          <label id="loyalty-row" class="loyalty-check hidden"><input id="use-loyalty" name="useLoyalty" type="checkbox" disabled> Usar saldo de fidelidade (login necessário)</label>
           <p id="coupon-status" class="coupon-status" role="status"></p>
         </div>
         <label>Observações<textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: sem gelo"></textarea></label>
@@ -94,7 +94,7 @@
     </section>
   </div>
   <div id="toast" class="store-toast" role="status" aria-live="polite"></div>
-  <script src="./js/cardapio.js?v=20261206-auditoria-1"></script>
+  <script src="./js/cardapio.js?v=20261206-auditoria-2"></script>
 </body>
 </html>
 

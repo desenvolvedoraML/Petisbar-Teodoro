@@ -11,7 +11,7 @@ function loadClient() {
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
       textContent: '', innerHTML: '',
-      classList: (()=>{const classes=new Set();return {add:name=>classes.add(name),remove:name=>classes.delete(name),contains:name=>classes.has(name),toggle(){}}})(),
+      classList: (()=>{const classes=new Set();return {add:name=>classes.add(name),remove:name=>classes.delete(name),contains:name=>classes.has(name),toggle(name,force){if(force===false)classes.delete(name);else classes.add(name)}}})(),
       querySelector: selector => element(id+':'+selector),
       scrollIntoView() {}, removeAttribute(name) { delete this[name]; },
     });
@@ -389,4 +389,33 @@ test('simulated checkout never calls the Pix endpoint or stores a tracking token
   assert.match(element('order-confirmation-number').textContent,/Simulação concluída/);
   assert.equal(element('pix-payment').classList.contains('hidden'),true);
   assert.equal(tokens.size,0);
+});
+
+test('redemption is offered only to a signed-in, eligible customer',async()=>{
+  for(const [status,data,expected] of [[401,null,false],[200,{active:false,balance:20},false],[200,{active:true,balance:0},false],[200,{active:true,balance:20},true]]){
+    const {client,element,context}=loadClient();
+    client.apiActive=true;client.endpoint=url=>url;
+    element('use-loyalty').checked=true;
+    context.fetch=async (url,options)=>{
+      assert.equal(url,'/customer/loyalty');assert.equal(options.credentials,'include');
+      return {ok:status===200,json:async()=>({data})};
+    };
+    await client.loadLoyalty();
+    assert.equal(client.loyaltyAvailable,expected);
+    assert.equal(element('loyalty-row').classList.contains('hidden'),!expected);
+    assert.equal(element('use-loyalty').disabled,!expected);
+    if(!expected)assert.equal(element('use-loyalty').checked,false);
+  }
+});
+
+test('checkout removes stale loyalty rather than resubmitting without consent',async()=>{
+  const {client,element,requests,toasts,submit}=checkoutReplies([[409,{error:'loyalty_unavailable'}]],'Dinheiro');
+  client.loyaltyAvailable=true;
+  element('use-loyalty').checked=true;
+  await submit();
+  assert.equal(requests.length,1);
+  assert.equal(client.cart.size,1);
+  assert.equal(client.loyaltyAvailable,false);
+  assert.equal(element('use-loyalty').checked,false);
+  assert.match(toasts.join(' '),/confirme o pedido sem o desconto/i);
 });
