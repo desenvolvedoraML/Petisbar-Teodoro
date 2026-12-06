@@ -12,6 +12,7 @@ const PedidosModule = {
   _serverProducts: [],
   _serverClients: [],
   _canWrite: true,
+  _freteRequest: 0,
 
   async init() {
     this._serverMode = API.isServerMode();
@@ -354,11 +355,37 @@ const PedidosModule = {
               <input type="datetime-local" id="pedido-agendado-para" class="form-input">
             </div>
           </div>
+          <div class="form-group">
+            <label class="form-label" for="pedido-atendimento">Tipo de atendimento</label>
+            <select id="pedido-atendimento" class="form-input">
+              <option value="retirada">Retirada</option>
+              <option value="entrega">Entrega</option>
+            </select>
+          </div>
+          <div id="pedido-endereco-group" class="hidden">
+            <div class="form-row">
+              <div class="form-group"><label class="form-label" for="pedido-entrega-nome">Nome para entrega (sem cadastro)</label><input id="pedido-entrega-nome" class="form-input" maxlength="120" autocomplete="off"></div>
+              <div class="form-group"><label class="form-label" for="pedido-entrega-phone">Telefone de contato</label><input id="pedido-entrega-phone" type="tel" maxlength="24" class="form-input" autocomplete="off"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label class="form-label" for="pedido-entrega-street">Rua</label><input id="pedido-entrega-street" class="form-input" maxlength="160" autocomplete="off"></div>
+              <div class="form-group"><label class="form-label" for="pedido-entrega-number">Número</label><input id="pedido-entrega-number" class="form-input" maxlength="30" autocomplete="off"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label class="form-label" for="pedido-entrega-district">Bairro</label><input id="pedido-entrega-district" class="form-input" maxlength="100" autocomplete="off"></div>
+              <div class="form-group"><label class="form-label" for="pedido-entrega-city">Cidade</label><input id="pedido-entrega-city" class="form-input" maxlength="100" autocomplete="off"></div>
+            </div>
+            <div class="form-row">
+              <div class="form-group"><label class="form-label" for="pedido-entrega-postalCode">CEP (opcional)</label><input id="pedido-entrega-postalCode" class="form-input" inputmode="numeric" maxlength="9" autocomplete="off"></div>
+              <div class="form-group"><label class="form-label" for="pedido-entrega-complement">Complemento</label><input id="pedido-entrega-complement" class="form-input" maxlength="120" autocomplete="off"></div>
+            </div>
+            <div class="form-group"><label class="form-label" for="pedido-entrega-reference">Ponto de referência</label><input id="pedido-entrega-reference" class="form-input" maxlength="180" autocomplete="off"></div>
+          </div>
           <div id="carrinho-itens" class="carrinho-itens"></div>
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">Taxa Entrega (R$)</label>
-              <input type="number" id="pedido-taxa" class="form-input" value="0" min="0" step="0.5">
+              <input type="number" id="pedido-taxa" class="form-input" value="0" min="0" step="0.01" disabled>
               <small id="frete-info" style="color:var(--text-muted);font-size:var(--text-xs);display:block;margin-top:4px"></small>
             </div>
             <div class="form-group">
@@ -399,6 +426,11 @@ const PedidosModule = {
     // Taxa / desconto
     ['pedido-taxa', 'pedido-desconto'].forEach(id => {
       document.getElementById(id)?.addEventListener('input', () => {
+        if (id === 'pedido-taxa') {
+          ++this._freteRequest;
+          const info = document.getElementById('frete-info');
+          if (info) info.textContent = 'Taxa informada manualmente.';
+        }
         Carrinho
           .setTaxaEntrega(parseFloat(document.getElementById('pedido-taxa')?.value || 0))
           .setDesconto(parseFloat(document.getElementById('pedido-desconto')?.value || 0));
@@ -406,10 +438,34 @@ const PedidosModule = {
       });
     });
 
-    // Frete automático ao selecionar cliente
     document.getElementById('pedido-cliente')?.addEventListener('change', e => {
-      this._calcularFreteCliente(e.target.value);
+      this._preencherEndereco(e.target.value, { replace: true });
+      if (this._tipoAtendimento() === 'entrega') {
+        this._zerarTaxaEntrega();
+        this._calcularFrete();
+      }
     });
+    document.getElementById('pedido-atendimento')?.addEventListener('change', () => {
+      const entrega = this._tipoAtendimento() === 'entrega';
+      document.getElementById('pedido-endereco-group')?.classList.toggle('hidden', !entrega);
+      const taxa = document.getElementById('pedido-taxa');
+      if (taxa) taxa.disabled = !entrega;
+      if (entrega) {
+        this._preencherEndereco(document.getElementById('pedido-cliente')?.value);
+        this._calcularFrete();
+      } else {
+        this._zerarTaxaEntrega();
+        const info = document.getElementById('frete-info');
+        if (info) info.textContent = '';
+      }
+    });
+    const cep = document.getElementById('pedido-entrega-postalCode');
+    cep?.addEventListener('input', () => {
+      this._zerarTaxaEntrega();
+      const info = document.getElementById('frete-info');
+      if (info) info.textContent = 'CEP alterado. Confira a taxa de entrega.';
+    });
+    cep?.addEventListener('change', () => this._calcularFrete());
 
     document.getElementById('pedido-tipo-horario')?.addEventListener('change', e => {
       const group = document.getElementById('pedido-agendamento-group');
@@ -427,31 +483,61 @@ const PedidosModule = {
     });
   },
 
-  async _calcularFreteCliente(clienteId) {
-    if (!clienteId || typeof FreteService === 'undefined') return;
-    const clientes = this._clientes();
-    const cliente  = clientes.find(c => c.id === clienteId);
-    const cep      = cliente?.enderecos?.[0]?.cep;
-    const infoEl   = document.getElementById('frete-info');
-    const taxaEl   = document.getElementById('pedido-taxa');
-    if (!cep) {
-      if (infoEl) infoEl.textContent = '';
+  _zerarTaxaEntrega() {
+    ++this._freteRequest;
+    const taxa = document.getElementById('pedido-taxa');
+    if (taxa) taxa.value = '0';
+    Carrinho.setTaxaEntrega(0);
+    this._renderCarrinho();
+  },
+
+  _tipoAtendimento() {
+    return document.getElementById('pedido-atendimento')?.value === 'entrega' ? 'entrega' : 'retirada';
+  },
+
+  _campoEntrega(field) {
+    return document.getElementById(`pedido-entrega-${field}`)?.value?.trim() || '';
+  },
+
+  _preencherEndereco(clienteId, { replace = false } = {}) {
+    const cliente = this._clientes().find(c => c.id === clienteId);
+    const endereco = cliente?.enderecos?.[0] || {};
+    const fields = {
+      street: endereco.rua, number: endereco.numero, district: endereco.bairro,
+      city: endereco.cidade, postalCode: endereco.cep, complement: endereco.complemento,
+      reference: '', phone: cliente?.telefone, nome: '',
+    };
+    Object.entries(fields).forEach(([key, value]) => {
+      const input = document.getElementById(`pedido-entrega-${key}`);
+      if (input && (replace || !input.value)) input.value = value || '';
+    });
+  },
+
+  async _calcularFrete() {
+    const request = ++this._freteRequest;
+    if (this._tipoAtendimento() !== 'entrega' || typeof FreteService === 'undefined') return;
+    const cep = this._campoEntrega('postalCode').replace(/\D/g, '');
+    const info = document.getElementById('frete-info');
+    const taxa = document.getElementById('pedido-taxa');
+    if (cep.length !== 8) {
+      if (info) info.textContent = 'Informe a taxa manualmente se necessário.';
       return;
     }
-    if (infoEl) infoEl.textContent = 'Calculando frete…';
+    if (info) info.textContent = 'Calculando frete…';
+    const current = () => request === this._freteRequest && this._tipoAtendimento() === 'entrega'
+      && document.getElementById('pedido-taxa') === taxa;
     try {
       const resultado = await FreteService.calcularFreteComEndereco(cep);
-      if (taxaEl) {
-        taxaEl.value = resultado.valor;
-        Carrinho.setTaxaEntrega(resultado.valor);
-        this._renderCarrinho();
-      }
-      if (infoEl) {
+      if (!current()) return;
+      if (taxa) taxa.value = resultado.valor;
+      Carrinho.setTaxaEntrega(resultado.valor);
+      this._renderCarrinho();
+      if (info) {
         const loc = [resultado.bairro, resultado.cidade, resultado.uf].filter(Boolean).join(', ');
-        infoEl.textContent = `Frete calculado para ${loc || cep} — R$ ${resultado.valor.toFixed(2)}`;
+        info.textContent = `Frete calculado para ${loc || cep} — R$ ${resultado.valor.toFixed(2)}`;
       }
     } catch {
-      if (infoEl) infoEl.textContent = 'Não foi possível calcular o frete.';
+      if (current() && info) info.textContent = 'Não foi possível calcular o frete. Confira a taxa manualmente.';
     }
   },
 
@@ -522,9 +608,27 @@ const PedidosModule = {
 
     const clienteSel  = document.getElementById('pedido-cliente');
     const clienteId   = clienteSel?.value || '';
+    const fulfillmentType = this._tipoAtendimento();
+    const entrega = fulfillmentType === 'entrega';
     const clienteNome = clienteId
       ? (clienteSel?.selectedOptions[0]?.text || 'Cliente')
-      : 'Balcão';
+      : (entrega ? this._campoEntrega('nome') : 'Balcão');
+    const customerPhone = entrega ? this._campoEntrega('phone') : '';
+    const deliveryAddress = entrega ? Object.fromEntries(
+      ['street', 'number', 'district', 'city', 'postalCode', 'complement', 'reference'].map(key => [key, this._campoEntrega(key)])
+    ) : {};
+    if (entrega && !clienteNome) {
+      UI.toast('Selecione um cliente ou informe o nome para a entrega.', 'warning');
+      return;
+    }
+    if (entrega && ['street', 'number', 'district', 'city'].some(key => !deliveryAddress[key])) {
+      UI.toast('Preencha rua, número, bairro e cidade para a entrega.', 'warning');
+      return;
+    }
+    if (deliveryAddress.postalCode && !/^\d{5}-?\d{3}$/.test(deliveryAddress.postalCode)) {
+      UI.toast('Confira o CEP informado.', 'warning');
+      return;
+    }
 
     const origem = document.getElementById('pedido-origem')?.value || 'Balcão';
     const forma  = document.getElementById('pedido-forma')?.value  || 'Dinheiro';
@@ -538,8 +642,12 @@ const PedidosModule = {
       return;
     }
 
-    const taxa   = parseFloat(document.getElementById('pedido-taxa')?.value || 0);
+    const taxa   = entrega ? Number(document.getElementById('pedido-taxa')?.value || 0) : 0;
     const desc   = parseFloat(document.getElementById('pedido-desconto')?.value || 0);
+    if (!Number.isFinite(taxa) || taxa < 0) {
+      UI.toast('Informe uma taxa de entrega válida.', 'warning');
+      return;
+    }
     Carrinho.setTaxaEntrega(taxa).setDesconto(desc);
 
     if (this._serverMode) {
@@ -552,6 +660,9 @@ const PedidosModule = {
           notes: obs,
           scheduledFor:agendadoPara,
           deliveryFee: taxa,
+          fulfillmentType,
+          deliveryAddress,
+          customerPhone,
           discount: desc,
           items: Carrinho.getItens().map(item => ({
             productId: item.produtoId,
@@ -565,7 +676,9 @@ const PedidosModule = {
         UI.toast(`Pedido #${created.orderNumber} criado!`, 'success');
         this._render();
       } catch (error) {
-        const message = error.code === 'invalid_discount'
+        const message = error.code === 'delivery_address_required'
+          ? 'Preencha rua, número, bairro e cidade para a entrega.'
+          : error.code === 'invalid_discount'
           ? 'O desconto não pode superar o valor do pedido.'
           : error.code === 'product_unavailable' || error.code === 'insufficient_stock'
             ? 'Um produto está indisponível ou sem estoque.'
@@ -589,6 +702,9 @@ const PedidosModule = {
       itens:           orderData.itens,
       subtotal:        orderData.subtotal,
       taxaEntrega:     orderData.taxaEntrega,
+      fulfillmentType,
+      deliveryAddress,
+      customerPhone,
       desconto:        orderData.desconto,
       total:           orderData.total,
       formaPagamento:  forma,

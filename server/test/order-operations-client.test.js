@@ -99,3 +99,58 @@ test('Administrative order status uses the API and closes the reserved window wh
   assert.equal(orders._serverOrders[0].status, 'Em Produção');
   assert.equal(closed, 1);
 });
+
+
+function bootManualOrder(fields = {}, mode = 'entrega') {
+  const input = Object.fromEntries(Object.entries(fields).map(([id, value]) => [id, { value }]));
+  input['pedido-atendimento'] = { value: mode };
+  const payloads = [], toasts = [];
+  const cart = {
+    isEmpty: () => false, limpar: () => {}, setTaxaEntrega: () => cart, setDesconto: () => cart,
+    getItens: () => [{ produtoId: 'batata', qty: 1 }],
+  };
+  const orders = loadModule('js/modules/pedidos.js', 'PedidosModule', {
+    ORIGENS: ['WhatsApp'], FORMAS_PAGAMENTO: ['Dinheiro'],
+    API: { createServerOrder: async payload => { payloads.push(payload); return { id: '1', orderNumber: 5, ...payload }; } },
+    document: { getElementById: id => input[id] || null },
+    Carrinho: cart, UI: { toast: message => toasts.push(message), closeModal: () => {} },
+  });
+  orders._serverMode = true;
+  return { input, orders, payloads, toasts };
+}
+
+test('Manual orders form exposes delivery and sends a complete address even with free delivery', async () => {
+  const { orders, payloads } = bootManualOrder({
+    'pedido-origem': 'WhatsApp', 'pedido-taxa': '0',
+    'pedido-entrega-nome': 'Cliente Teste', 'pedido-entrega-phone': '(21) 99900-0000', 'pedido-entrega-street': ' Rua Teste ',
+    'pedido-entrega-number': '5', 'pedido-entrega-district': 'Icaraí', 'pedido-entrega-city': 'Niterói',
+    'pedido-entrega-postalCode': '24230-000', 'pedido-entrega-complement': 'Loja 2', 'pedido-entrega-reference': 'Esquina',
+  });
+  const html = orders._buildModalBody([], []);
+  assert.match(html, /id="pedido-atendimento"/);
+  assert.match(html, /for="pedido-entrega-street"/);
+  assert.match(html, /id="pedido-taxa"[^>]+disabled/);
+  await orders._criarPedido();
+  const payload = JSON.parse(JSON.stringify(payloads[0]));
+  assert.equal(payload.source, 'WhatsApp');
+  assert.equal(payload.fulfillmentType, 'entrega');
+  assert.equal(payload.deliveryFee, 0);
+  assert.equal(payload.customerPhone, '(21) 99900-0000');
+  assert.equal(payload.clientName, 'Cliente Teste');
+  assert.deepEqual(payload.deliveryAddress, { street: 'Rua Teste', number: '5', district: 'Icaraí', city: 'Niterói', postalCode: '24230-000', complement: 'Loja 2', reference: 'Esquina' });
+});
+
+test('Manual order prevents saving a delivery with missing destination; pickup ignores stale address and fee', async () => {
+  const fields = { 'pedido-entrega-nome': 'Cliente Teste', 'pedido-entrega-street': 'Rua Teste', 'pedido-taxa': '13.50' };
+  const delivery = bootManualOrder(fields);
+  await delivery.orders._criarPedido();
+  assert.equal(delivery.payloads.length, 0);
+  assert.match(delivery.toasts[0], /rua, número, bairro e cidade/);
+
+  const pickup = bootManualOrder(fields, 'retirada');
+  await pickup.orders._criarPedido();
+  assert.equal(pickup.payloads[0].fulfillmentType, 'retirada');
+  assert.equal(pickup.payloads[0].deliveryFee, 0);
+  assert.equal(pickup.payloads[0].customerPhone, '');
+  assert.equal(Object.keys(pickup.payloads[0].deliveryAddress).length, 0);
+});
