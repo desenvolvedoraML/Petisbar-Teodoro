@@ -42,6 +42,11 @@ function deliveryForPostalCode(value, settings) {
   const estimatedCost = Number(zone.valor);
   return Number.isFinite(estimatedCost) && estimatedCost >= 0 ? { fee: 0, zone: String(zone.nome || zone.prefixo) } : null;
 }
+export async function loyaltyRedemptionEnabled(client) {
+  const { rows } = await client.query('SELECT active FROM loyalty_settings WHERE id=true FOR SHARE');
+  return rows[0]?.active === true;
+}
+
 async function findCoupon(db, code, lock = false) {
   const { rows } = await db.query(`SELECT id,code,discount_percent,discount_amount,max_discount,max_uses,first_order_only FROM coupons WHERE upper(code)=upper($1) AND active=true AND (starts_at IS NULL OR starts_at<=now()) AND (ends_at IS NULL OR ends_at>=now()) ${lock ? 'FOR UPDATE' : ''}`, [code]);
   return rows[0] || null;
@@ -192,6 +197,10 @@ export default async function publicOrderRoutes(app) {
       let loyaltyDiscount=0;
       if(input.useLoyalty && request.customer?.id){
         await client.query('SELECT pg_advisory_xact_lock(71652202)');
+        if (!(await loyaltyRedemptionEnabled(client))) {
+          await client.query('ROLLBACK');
+          return reply.code(409).send({ error: 'loyalty_unavailable' });
+        }
         const loyalty=await client.query(`SELECT COALESCE(SUM(CASE WHEN entry_type IN ('credito','ajuste') THEN amount ELSE -amount END),0) AS balance
           FROM cashback_ledger WHERE customer_account_id=$1 AND (expires_at IS NULL OR expires_at>now())`,[request.customer.id]);
         loyaltyDiscount=roundMoney(Math.min(Math.max(0,Number(loyalty.rows[0]?.balance||0)),Math.max(0,priced.subtotal-discountBeforeLoyalty)));
