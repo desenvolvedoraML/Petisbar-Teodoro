@@ -6,7 +6,8 @@ import test from 'node:test';
 const readFrontend = name => readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8');
 const source = readFrontend('js/modules/producao.js');
 const utils = readFrontend('js/utils.js');
-const loadBoard = (context = {}) => runInNewContext(`${utils}\n${source}\nProducaoModule;`, context);
+const printer = readFrontend('js/order-print.js');
+const loadBoard = (context = {}) => runInNewContext(`${utils}\n${printer}\n${source}\nProducaoModule;`, context);
 
 test('Production Kanban shows fulfillment and preparation details for each order item', () => {
   const boardRoot = { innerHTML: '' };
@@ -53,7 +54,8 @@ test('Production cards identify explicit pickup without assuming fulfillment on 
 test('Production page loads the updated styles and module', () => {
   const page = readFrontend('pages/producao.html');
   assert.match(page, /pedidos\.css\?v=20261206-1/);
-  assert.match(page, /modules\/producao\.js\?v=20261206-3/);
+  assert.match(page, /order-print\.js\?v=20261207-1/);
+  assert.match(page, /modules\/producao\.js\?v=20261207-1/);
 });
 
 

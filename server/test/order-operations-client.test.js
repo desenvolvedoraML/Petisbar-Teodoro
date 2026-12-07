@@ -68,13 +68,22 @@ test('Late routing data cannot overwrite the Kanban; read-only routing hides wri
 
 test('Print ticket and order list show kitchen choices without internal stock data', () => {
   const options = { flavor: 'morango', note: 'Sem <cebola>', flavoredIce: true, _stockEffects: [{ productId: 'internal' }] };
-  let html = '', closed = 0;
-  const popup = { document: { write: value => { html = value; }, close: () => {} }, close: () => { closed++; } };
+  let html = '', closed = 0, printed = 0;
+  const events = {};
+  const popup = {
+    document: { write: value => { html = value; }, close: () => {} },
+    close: () => { closed++; }, print: () => { printed++; },
+    addEventListener: (event, handler) => { events[event] = handler; },
+  };
   const printer = loadModule('js/order-print.js', 'OrderPrinter', { UI: { toast: () => {} } });
   assert.equal(printer.print({ orderNumber: 123, fulfillmentType: 'retirada', items: [{ quantity: 1, name: 'Batata', options }] }, popup), true);
   assert.match(html, /morango, Obs\. do item: Sem &lt;cebola&gt;, Gelo saborizado/);
   assert.doesNotMatch(html, /\[object Object\]|internal|<cebola>/);
   assert.match(html, /Retirada no balcão/);
+  assert.match(html, /@page\{size:80mm/);
+  assert.doesNotMatch(html, /<script/);
+  events.load();
+  assert.equal(printed, 1);
   assert.equal(orderNumberFromBarcode(printer._ean13(123)), 123);
   assert.equal(printer.print({ orderNumber: 'inválido', items: [] }, popup), false);
   assert.equal(closed, 1);
@@ -153,4 +162,97 @@ test('Manual order prevents saving a delivery with missing destination; pickup i
   assert.equal(pickup.payloads[0].deliveryFee, 0);
   assert.equal(pickup.payloads[0].customerPhone, '');
   assert.equal(Object.keys(pickup.payloads[0].deliveryAddress).length, 0);
+});
+
+function thermal58Context({ supportsShare = true } = {}) {
+  const draws = [], shares = [], revoked = [], handlers = {};
+  const createNode = () => ({ addEventListener: (name, fn) => { handlers[name] = fn; }, append() {} });
+  const nodes = Object.fromEntries(['h2', '[data-ticket-status]', '[data-ticket-download]', '[data-ticket-canvas]', '[data-ticket-close]', '[data-ticket-print]', '[data-ticket-share]']
+    .map(key => [key, { ...createNode(), hidden: true, addEventListener: (name, fn) => { handlers[key + name] = fn; } }]));
+  const dialog = {
+    ...createNode(), setAttribute() {}, querySelector: key => nodes[key], showModal() { this.open = true; },
+    close() { this.open = false; handlers.close(); }, remove() { this.removed = true; },
+  };
+  const ctx = {
+    measureText: value => ({ width: Array.from(value).length * 12 }),
+    fillText: (value, x, y) => draws.push({ value, x, y }),
+    fillRect: (x, y, width, height) => draws.push({ x, y, width, height }),
+  };
+  const canvas = {
+    getContext: () => ctx, setAttribute() {},
+    toBlob: (callback, type) => { assert.equal(type, 'image/png'); callback(new Blob(['fake-raster'], { type })); },
+  };
+  const context = {
+    document: { getElementById: () => null, createElement: tag => tag === 'canvas' ? canvas : dialog, body: { append() {} } },
+    navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X)', canShare: () => supportsShare, share: async data => shares.push(data) },
+    URL: { createObjectURL: () => 'blob:petisbar-local', revokeObjectURL: url => revoked.push(url) },
+    File, UI: { toast() {} },
+  };
+  return { context, nodes, dialog, draws, canvas, handlers, shares, revoked };
+}
+
+test('iPhone acceptance opens the 384-dot PNG, keeps sensitive fields out, and only shares on request', async () => {
+  const ui = thermal58Context();
+  const printer = loadModule('js/order-print.js', 'OrderPrinter', ui.context);
+  assert.equal(printer.prepareAcceptance(), null);
+  assert.equal(printer.showAccepted({
+    orderNumber: 521, fulfillmentType: 'entrega', clientName: 'Cliente NOME', customerPhone: '21999990000',
+    deliveryAddress: { street: 'Rua Privada' }, paymentMethod: 'Pix',
+    items: [{ quantity: 2, name: 'Batata recheada ' + 'm'.repeat(67), options: { note: 'Sem cebola', _stockEffects: 'interno' } }],
+  }), true);
+  assert.equal(ui.dialog.open, true);
+  assert.equal(ui.canvas.width, 384);
+  const text = ui.draws.filter(entry => entry.value);
+  assert.match(text.map(entry => entry.value).join(' '), /Pedido #521.*2× Batata.*Sem cebola/);
+  assert.doesNotMatch(text.map(entry => entry.value).join(' '), /Cliente NOME|21999990000|Rua Privada|interno/);
+  assert.ok(text.every(({ x, value }) => x + Array.from(value).length * 12 <= 384));
+  assert.ok(ui.draws.some(rect => rect.height === 54 && rect.width === 3));
+  assert.equal(ui.nodes['[data-ticket-download]'].download, 'petisbar-comanda-521-58mm.png');
+  assert.equal(ui.nodes['[data-ticket-share]'].hidden, false);
+  assert.equal(ui.shares.length, 0);
+  await ui.handlers['[data-ticket-share]click']();
+  assert.equal(ui.shares[0].files[0].type, 'image/png');
+  assert.equal(ui.shares[0].files[0].name, 'petisbar-comanda-521-58mm.png');
+  ui.handlers['[data-ticket-close]click']();
+  assert.deepEqual(ui.revoked, ['blob:petisbar-local']);
+  assert.equal(ui.dialog.removed, true);
+});
+
+test('the production sample uses no order API, has no barcode and allows PNG fallback', () => {
+  const ui = thermal58Context({ supportsShare: false });
+  const root = { innerHTML: '' };
+  const getSample = { addEventListener: (_, fn) => { ui.handlers.sample = fn; } };
+  const doc = ui.context.document;
+  doc.getElementById = id => ({ 'producao-board': root, 'production-print-sample': getSample })[id] || null;
+  doc.querySelectorAll = () => [];
+  const board = loadBoard(ui.context);
+  board._serverMode = true;
+  board._render();
+  assert.match(root.innerHTML, /Testar comanda 58 mm/);
+  assert.equal(ui.handlers.sample(), true);
+  const content = ui.draws.map(entry => entry.value || '').join(' ');
+  assert.match(content, /TESTE — SEM VALIDADE/);
+  assert.doesNotMatch(content, /Pedido #/);
+  assert.equal(ui.draws.some(rect => rect.height === 54 && rect.width === 3), false);
+  assert.equal(ui.nodes['[data-ticket-share]'].hidden, true);
+  assert.equal(ui.nodes['[data-ticket-download]'].hidden, false);
+  assert.equal(ui.nodes['[data-ticket-download]'].download, 'petisbar-comanda-teste-58mm.png');
+});
+
+test('the order card can reopen an accepted 58-mm receipt without updating order status', async () => {
+  const ui = thermal58Context();
+  const clicked = [];
+  const button = { dataset: { id: 'only-accepted' }, addEventListener: (_, fn) => { ui.handlers.reopen = fn; } };
+  ui.context.document.querySelectorAll = selector => selector.includes('data-action="comanda"') ? [button] : [];
+  ui.context.API = { printServerOrderTicket: async id => { clicked.push(id); return { orderNumber: 4, items: [] }; } };
+  ui.context.nextStatus = () => null;
+  const board = loadBoard(ui.context);
+  board._serverMode = true;
+  const ordered = { id: 'only-accepted', numeroPedido: 4, total: 5, itens: [], status: 'Pronto' };
+  assert.match(board._renderCard(ordered), /data-action="comanda"/);
+  assert.doesNotMatch(board._renderCard({ ...ordered, status: 'Novo' }), /data-action="comanda"/);
+  board._bindCardActions();
+  await ui.handlers.reopen();
+  assert.deepEqual(clicked, ['only-accepted']);
+  assert.equal(ui.dialog.open, true);
 });
