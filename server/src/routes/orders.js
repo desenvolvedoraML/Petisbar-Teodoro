@@ -1,3 +1,4 @@
+import {issueReorderReward} from '../services/reorder-rewards.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ORDER_STATUSES } from '../domain/orders.js';
@@ -40,7 +41,9 @@ async function ensurePrintTicket(client, row, userId) {
   await client.query(`INSERT INTO order_print_jobs(order_id,print_type,status,payload,requested_by)
     VALUES($1,'comanda','requested',$2,$3) ON CONFLICT(order_id,print_type) DO NOTHING`, [row.id, JSON.stringify(payload), userId]);
   const saved = await client.query("SELECT payload FROM order_print_jobs WHERE order_id=$1 AND print_type='comanda'", [row.id]);
-  return saved.rows[0]?.payload || payload;
+  const ticket=saved.rows[0]?.payload || payload;
+  const rewardToken=await issueReorderReward(client,row);
+  return rewardToken?{...ticket,rewardToken}:ticket;
 }
 const manualDeliveryAddressSchema = z.object({
   street: z.string().trim().max(160).default(''),

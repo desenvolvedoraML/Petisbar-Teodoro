@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Sua próxima batidinha | Petisbar Teodoro</title>
+  <link rel="stylesheet" href="./css/volte.css?v=1">
+  <script src="./js/volte.js?v=1" defer></script>
+</head>
+<body><main>
+  <img src="./assets/petisbar-teodoro-logo.jpg" alt="Petisbar Teodoro" width="92" height="92">
+  <p class="eyebrow">UM PRESENTE DO PETISBAR</p>
+  <h1>Sua próxima batidinha é por nossa conta!</h1>
+  <p>Raspe a área dourada ou toque em “Revelar benefício”.</p>
+  <div class="scratch" id="scratch"><span aria-hidden="true">Raspe aqui</span><canvas id="scratch-canvas" width="640" height="220" aria-hidden="true"></canvas></div>
+  <button id="reveal" type="button">Revelar benefício</button>
+  <section id="benefit" hidden aria-live="polite">
+    <h2>Batidinha de Açaí de 300 ml</h2>
+    <p>Uma batidinha tradicional no próximo pedido de produtos a partir de <strong>R$ 59</strong> neste cardápio. Use o mesmo telefone do pedido original.</p>
+    <p>Válido por 14 dias após a conclusão do primeiro pedido. Um resgate por cliente, sem acumular com cupons, fidelidade ou outras promoções.</p>
+    <p id="reward-status"></p>
+    <a id="reward-order" hidden>Montar meu próximo pedido</a>
+  </section>
+</main></body>
+</html>
