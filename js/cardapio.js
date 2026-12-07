@@ -391,6 +391,8 @@ const Cardapio = {
       reorder_reward_used:'Este benefício já foi usado.',
       reorder_reward_expired:'O benefício venceu.',
       reorder_reward_phone:'Use o mesmo telefone do pedido que recebeu o QR.',
+      reorder_reward_login_required:'Entre na conta do pedido que recebeu o QR.',
+      reorder_reward_story_required:'A loja ainda precisa conferir o Story antes do resgate.',
     }[error]||'Não foi possível aplicar o benefício.';
   },
   renderReorderReward(){

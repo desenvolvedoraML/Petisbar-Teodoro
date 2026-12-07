@@ -20,6 +20,8 @@ export default async function settingsRoutes(app) {
   app.put('/settings', { preHandler: requirePermission('settings.manage') }, async (request, reply) => {
     const settings = request.body && typeof request.body === 'object' ? request.body : null;
     if (!settings || Array.isArray(settings)) return reply.code(400).send({ error: 'validation_error' });
+    // This cutover can only be created by the explicit activation route.
+    delete settings['storefront.reorderStoryStartsAt'];
     if(settings.horario!=null){
       if(!weeklyHours(settings.horario))return reply.code(400).send({error:'invalid_hours'});
       settings.horario=weeklyHoursText(settings.horario);

@@ -146,8 +146,9 @@ export default async function publicOrderRoutes(app) {
     reply.header('Cache-Control','no-store');
     const token=request.body?.token;
     if(typeof token!=='string'||!/^[0-9a-f]{32}$/.test(token))return {data:{state:'invalid'}};
-    const result=await readReorderReward(app.db,token);
-    return {data:{state:result.state,expiresAt:result.expiresAt??null}};
+    const customer=await optionalCustomerAuthenticate(request);
+    const result=await readReorderReward(app.db,token,{accountId:customer?.id});
+    return {data:{state:result.state,expiresAt:result.expiresAt??null,...(result.story?{story:true}:{}),...(result.reference?{reference:result.reference}:{})}};
   });
   app.post('/public/coupons/validate', { config:{rateLimit:{max:20,timeWindow:'1 minute'}} }, async (request,reply) => {
     const parsed=couponSchema.safeParse(request.body); if(!parsed.success)return reply.code(400).send({error:'validation_error'});
@@ -182,6 +183,16 @@ export default async function publicOrderRoutes(app) {
       }
       const settingsLock=privatePreview?'':' FOR SHARE';
       if(input.expectedTestMode===true&&!testStockMode){await client.query('ROLLBACK');return reply.code(409).send({error:'test_mode_changed'});}
+      // Authenticate a Story redemption before replaying any prior successful
+      // response. The public reference itself is not a bearer token.
+      if(!testStockMode&&input.reorderRewardToken&&input.reorderRewardToken!=='demo'){
+        const storyOwner=await client.query(`SELECT o.customer_account_id FROM reorder_story_rewards r
+          JOIN orders o ON o.id=r.origin_order_id WHERE r.token=$1`,[input.reorderRewardToken]);
+        if(storyOwner.rowCount&&(!request.customer?.id||storyOwner.rows[0].customer_account_id!==request.customer.id)){
+          await client.query('ROLLBACK');
+          return reply.code(409).send({error:request.customer?.id?'reorder_reward_invalid':'reorder_reward_login_required'});
+        }
+      }
       const requestHash=createHash('sha256').update(JSON.stringify(input)).digest('hex');
       if(!testStockMode){
         const claimed=await client.query(`INSERT INTO public_order_idempotency(idempotency_key,request_hash) VALUES($1,$2)
@@ -215,7 +226,7 @@ export default async function publicOrderRoutes(app) {
         if(testStockMode){
           if(!privatePreview||input.reorderRewardToken!=='demo')return rewardError('reorder_reward_invalid');
         }else{
-          reward=await readReorderReward(client,input.reorderRewardToken,{lock:true});
+          reward=await readReorderReward(client,input.reorderRewardToken,{lock:true,accountId:request.customer?.id});
           if(reward.state!=='ready')return rewardError('reorder_reward_'+reward.state);
           if(reward.phoneDigest!==rewardPhoneDigest(phone))return rewardError('reorder_reward_phone');
         }

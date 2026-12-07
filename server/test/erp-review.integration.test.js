@@ -313,6 +313,56 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       await q("UPDATE order_status_history SET created_at=now()-interval '15 days' WHERE order_id=$1 AND status='Entregue'",[order.id]);
       assert.equal((await reveal()).data.state,'expired');
     });
+    await t.test('Story: QR novo só para conta original e conferência antes do resgate',async()=>{
+      const basket='story-basket-'+tag;
+      await call('POST','/products',{id:basket,nome:'Prato do piloto',categoria:'Teste',precoVenda:30,estoqueAtual:30},true,201);
+      const customer=async suffix=>{
+        const email=`${tag}-${suffix}@example.invalid`,code='482619';
+        const a=(await q('INSERT INTO customer_accounts(email,email_normalized,display_name) VALUES($1,$1,$2) RETURNING id',[email,suffix])).rows[0];
+        await q("INSERT INTO customer_login_challenges(customer_account_id,code_hash,expires_at) VALUES($1,$2,now()+interval '10 minutes')",[a.id,createHash('sha256').update(code).digest('hex')]);
+        const session=await app.inject({method:'POST',url:'/api/v1/customer/auth/verify',payload:{email,code}});
+        assert.equal(session.statusCode,200);
+        return session.headers['set-cookie'].split(';')[0];
+      };
+      const a=await customer('story-a'),b=await customer('story-b');
+      const by=async(url,payload,identity,status)=>{
+        const res=await app.inject({method:'POST',url:'/api/v1'+url,payload,headers:identity?{cookie:identity}:{},remoteAddress:`127.7.1.${++requests%200+1}`});
+        assert.equal(res.statusCode,status,res.body);return res.json();
+      };
+      const payload=(extra={})=>({...publicOrder('Dinheiro'),customer:{name:tag,phone:'21999887344'},items:[{productId:basket,quantity:2,expectedUnitPrice:30}],...extra});
+      const orig=(await by('/public/orders',payload(),a,201)).data;
+      const oldPrint=(await call('PATCH',`/orders/${orig.id}/status`,{status:'Em Produção'})).printTicket.rewardToken;
+      const path='/orders/story-rewards';
+      await by(path+'/enable',{confirm:true},a,401);
+      await call('POST',path+'/enable',{},true,400);
+      assert.ok((await call('POST',path+'/enable',{confirm:true})).data.startsAt);
+      const guest=(await by('/public/orders',payload(),null,201)).data;
+      const guestPrint=(await call('PATCH',`/orders/${guest.id}/status`,{status:'Em Produção'})).printTicket.rewardToken;
+      assert.equal((await by('/public/reorder-reward/validate',{token:guestPrint},null,200)).data.story,undefined);
+      assert.equal((await call('POST',`/orders/${orig.id}/print-ticket`,{})).data.rewardToken,oldPrint);
+      const order=(await by('/public/orders',payload(),a,201)).data;
+      const token=(await call('PATCH',`/orders/${order.id}/status`,{status:'Em Produção'})).printTicket.rewardToken;
+      assert.match(token,/^[a-f0-9]{32}$/);
+      const view=identity=>by('/public/reorder-reward/validate',{token},identity,200);
+      assert.deepEqual((await view(null)).data,{state:'login_required',expiresAt:null,story:true});
+      assert.deepEqual((await view(b)).data,{state:'invalid',expiresAt:null});
+      assert.equal((await view(a)).data.state,'pending');
+      for(const status of ['Pronto','Entregue'])await call('PATCH',`/orders/${order.id}/status`,{status});
+      const owner=(await view(a)).data;
+      assert.equal(owner.state,'story_required');assert.match(owner.reference,/^PB-[A-F0-9]{12}$/);
+      await by(path+'/review',{reference:owner.reference,approve:true},a,401);
+      assert.equal((await by('/public/orders',payload({reorderRewardToken:owner.reference}),a,400)).error,'validation_error');
+      assert.equal((await by('/public/orders',payload({reorderRewardToken:token}),a,409)).error,'reorder_reward_story_required');
+      const review=await call('POST',path+'/review',{reference:owner.reference,approve:true});
+      assert.equal(review.data.state,'ready');assert.equal(review.data.token,undefined);
+      const attempt=payload({reorderRewardToken:token});
+      assert.equal((await by('/public/orders',attempt,b,409)).error,'reorder_reward_invalid');
+      assert.equal((await by('/public/orders',attempt,null,409)).error,'reorder_reward_login_required');
+      assert.equal((await by('/public/orders',attempt,a,201)).data.giftApplied,true);
+      assert.equal((await by('/public/orders',attempt,b,409)).error,'reorder_reward_invalid');
+      assert.equal((await by('/public/orders',payload({reorderRewardToken:token}),a,409)).error,'reorder_reward_used');
+      await q("DELETE FROM app_settings WHERE key='storefront.reorderStoryStartsAt'");
+    });
     await t.test('cartão de 10 selos: login opcional, vínculo seguro, conclusão, resgate único e estorno',async()=>{
       const item='stamp-potato-'+tag;
       await call('POST','/products',{id:item,nome:'Batata paga de teste',categoria:'BATATAS RECHEADAS',precoVenda:30,estoqueAtual:90},true,201);

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0b0b0b"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Raspadinha da Sacola | Petisbar Teodoro</title><link rel="stylesheet" href="/assets/raspadinha/raspadinha.css"></head>
+<body><main class="shell">
+<header class="top"><img src="/assets/petisbar-teodoro-logo.jpg" alt="Logo do Petisbar Teodoro" width="54" height="54"></header>
+<div class="steps" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+<section id="initial">
+  <p class="eyebrow">Uma surpresa na sua sacola</p>
+  <h1>Raspou, <span>descobriu.</span></h1>
+  <p class="intro">Pra resgatar, poste um Story marcando <strong>@petisbarteodoro</strong>.</p>
+  <div class="ticket" id="ticket">
+    <div class="under" aria-hidden="true"><img src="/assets/raspadinha/batidinha-premio.webp" alt=""><span>Achou a sua<br>batidinha!</span></div>
+    <canvas id="scratch" aria-label="Área da raspadinha" role="img"></canvas>
+  </div>
+  <div class="meter" aria-hidden="true"><b id="meter"></b></div>
+  <button class="quiet" id="reveal">Revelar sem raspar</button>
+</section>
+<section id="prize" hidden>
+  <p class="eyebrow">Presente revelado ✦</p>
+  <h1 id="prizeTitle" tabindex="-1">Sua próxima <span>batidinha!</span></h1>
+  <div class="product"><img src="/assets/raspadinha/batidinha-premio.webp" width="960" height="480" alt="Mão segurando a garrafinha de batidinha de açaí do Petisbar"><div class="product-copy"><strong>Batidinha de açaí</strong><small>Tradicional · 300 ml</small></div></div>
+  <p class="terms">No próximo pedido a partir de <strong>R$ 59</strong>, em até <strong>14 dias</strong>.</p>
+  <button class="btn" id="share">Preparar meu Story</button>
+  <details class="rules"><summary>Regras do resgate</summary><p>A loja confirma o Story antes de liberar a batidinha. Um resgate por cliente, com a mesma conta e telefone do pedido anterior. O mínimo de R$ 59 é em produtos. O benefício não acumula com outras promoções.</p></details>
+</section>
+<section id="statusView" hidden>
+  <p class="eyebrow">Sua batidinha</p>
+  <h1 id="statusTitle" tabindex="-1"></h1>
+  <p id="statusText" class="intro"></p>
+  <a class="btn" id="enter" href="/pages/minha-conta.html" target="_blank" rel="noopener" hidden>Entrar em Minha conta</a>
+  <a class="btn" id="order" hidden>Montar meu próximo pedido</a>
+  <button class="btn outline" id="refresh" hidden>Conferir meu benefício</button>
+  <button class="quiet" id="retry" hidden>Ver arte novamente</button>
+</section>
+
+<div id="sparkles" aria-hidden="true"></div>
+</main>
+<dialog id="storyDialog" aria-labelledby="dialogTitle"><div class="dialog-content">
+  <button class="close" id="closeStory" aria-label="Fechar">×</button>
+  <h2 id="dialogTitle">Bora pro Story!</h2>
+  <p>Poste a imagem e marque <strong>@petisbarteodoro</strong> com o adesivo de menção. A referência já vai na arte.</p>
+  <div class="storyBox" id="storyTools" hidden><a id="openArt" target="_blank" rel="noopener" aria-label="Ver a arte em tamanho maior"><img id="art" alt="Raspei. Ganhei! Story do Petisbar com a referência impressa na imagem." width="82" height="146"></a><div><button class="btn" id="sendArt" disabled>Compartilhar arte</button><a class="btn outline" id="download" download="petisbar-raspadinha.png">Salvar PNG</a></div></div>
+  <p class="muted" aria-live="polite" id="feedback">Preparando sua arte…</p>
+  <button class="quiet" id="published">Ver status do benefício</button>
+  
+</div></dialog>
+<script src="/js/raspadinha-story.js?v=1"></script></body></html>
