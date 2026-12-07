@@ -87,7 +87,7 @@ export default async function publicOrderRoutes(app) {
     hours: 'Horários definidos no ERP',
     paymentMethods: ['Pix', 'Dinheiro', 'Cartão na entrega'],
     promotions: [{ title: 'Promoções do dia', description: 'Confira as promoções disponíveis no cardápio.' }],
-    whatsapp: '5521975816050',
+    whatsapp: '5521974956178',
     allowOrdersWithoutStockForTesting: false,
     deliveryZones: { defaultFee: null, zones: [] },
     highDemand: false,
