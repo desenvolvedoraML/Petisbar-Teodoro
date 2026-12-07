@@ -12,6 +12,10 @@ const FinanceiroModule = {
   _canWrite: true,
   _entries: [],
   _saving: false,
+  _indirectCosts: [],
+  _editingCost: null,
+  _costFormOpen: false,
+  _savingCost: false,
 
   async init() {
     this._serverMode = API.isServerMode();
@@ -24,6 +28,12 @@ const FinanceiroModule = {
       } catch {
         UI.toast('Falha ao carregar financeiro do servidor.', 'danger');
         this._entries = [];
+      }
+      try {
+        this._indirectCosts = await API.getServerIndirectCosts();
+      } catch {
+        UI.toast('Falha ao carregar custos indiretos do servidor.', 'danger');
+        this._indirectCosts = [];
       }
     }
     this._render();
@@ -80,6 +90,7 @@ const FinanceiroModule = {
       <div class="module-tabs">
         <button class="tab-btn ${this._tab === 'extrato' ? 'active' : ''}" data-fin-tab="extrato">Extrato</button>
         <button class="tab-btn ${this._tab === 'dre' ? 'active' : ''}" data-fin-tab="dre">Resumo por categoria</button>
+        <button class="tab-btn ${this._tab === 'custos' ? 'active' : ''}" data-fin-tab="custos">Custos indiretos</button>
         ${this._canWrite ? `<button class="tab-btn ${this._tab === 'lancamento' ? 'active' : ''}" data-fin-tab="lancamento">+ Lançamento</button>` : ''}
       </div>
 
@@ -92,7 +103,132 @@ const FinanceiroModule = {
   _renderTab(finance) {
     if (this._tab === 'dre')        return this._renderDRE(finance);
     if (this._tab === 'lancamento') return this._renderForm();
+    if (this._tab === 'custos')     return this._renderIndirectCosts();
     return this._renderExtrato(finance);
+  },
+
+  _renderIndirectCosts() {
+    if (!this._serverMode) {
+      return '<div class="empty-state"><p>O cadastro de custos indiretos precisa do ERP conectado ao servidor para manter os dados compartilhados.</p></div>';
+    }
+
+    const costs = [...this._indirectCosts].sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name, 'pt-BR'));
+    const recurringCount = costs.filter(cost => cost.isActive && cost.costType === 'recurring').length;
+    const pendingCount = costs.filter(cost => cost.isActive && ['reported', 'needs_confirmation', 'reconcile'].includes(cost.status)).length;
+    const creditCount = costs.filter(cost => ['credit_balance', 'credit_purchase'].includes(cost.costType)).length;
+    const statusLabels = {
+      verified: 'Conferido',
+      reported: 'Informado',
+      needs_confirmation: 'Confirmar valor atual',
+      reconcile: 'Reconciliar',
+      not_configured: 'Não configurado',
+    };
+    const typeLabels = {
+      recurring: 'Recorrente',
+      usage_based: 'Variável por uso',
+      credit_balance: 'Saldo de crédito',
+      credit_purchase: 'Crédito informado',
+    };
+    const cadenceLabels = { monthly: 'por mês', variable: 'por uso', once: 'uma vez' };
+    const formatAmount = cost => {
+      if (cost.amount === null || cost.amount === undefined) return 'Sem valor';
+      if (!cost.currency) return `${Number(cost.amount).toFixed(2).replace('.', ',')} · moeda pendente`;
+      try {
+        return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: cost.currency }).format(Number(cost.amount));
+      } catch {
+        return `${Number(cost.amount).toFixed(2)} ${cost.currency}`;
+      }
+    };
+    const formatDate = value => value ? new Date(`${value}T12:00:00`).toLocaleDateString('pt-BR') : '—';
+
+    if (this._costFormOpen) return this._renderIndirectCostForm();
+
+    return `
+      <div class="kpi-row" style="margin-bottom:var(--sp-5)">
+        <article class="kpi-card"><span class="kpi-card__label">Custos recorrentes ativos</span><strong class="kpi-card__value">${recurringCount}</strong><small class="kpi-card__sub">valores cadastrados à parte do extrato</small></article>
+        <article class="kpi-card"><span class="kpi-card__label">Precisam de conferência</span><strong class="kpi-card__value">${pendingCount}</strong><small class="kpi-card__sub">valores informados ou divergentes</small></article>
+        <article class="kpi-card"><span class="kpi-card__label">Registros de crédito</span><strong class="kpi-card__value">${creditCount}</strong><small class="kpi-card__sub">não entram nas despesas pagas</small></article>
+      </div>
+      <p style="margin:0 0 var(--sp-4);color:var(--text-muted)">Este cadastro acompanha custos recorrentes, uso variável e créditos. Ele não gera saídas no extrato nem altera o resultado financeiro.</p>
+      <div class="module-toolbar">
+        <span style="flex:1"></span>
+        ${this._canWrite ? '<button class="btn btn-primary" data-cost-action="new">+ Novo cadastro</button>' : ''}
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Item</th><th>Natureza</th><th>Valor</th><th>Status</th><th>Validade/conferência</th><th>Fonte e observações</th><th></th></tr></thead>
+          <tbody>${costs.length ? costs.map(cost => `
+            <tr>
+              <td>${Utils.escapeHtml(cost.name)}${cost.isActive ? '' : '<br><small>Inativo</small>'}</td>
+              <td>${Utils.escapeHtml(typeLabels[cost.costType] || cost.costType)}${cost.cadence ? `<br><small>${Utils.escapeHtml(cadenceLabels[cost.cadence] || cost.cadence)}</small>` : ''}</td>
+              <td>${Utils.escapeHtml(formatAmount(cost))}</td>
+              <td><span class="badge badge-neutral">${Utils.escapeHtml(statusLabels[cost.status] || cost.status)}</span></td>
+              <td>${cost.expiresOn ? `Expira ${formatDate(cost.expiresOn)}` : '—'}${cost.verifiedOn ? `<br><small>Conferido em ${formatDate(cost.verifiedOn)}</small>` : ''}</td>
+              <td style="min-width:240px;white-space:normal">${Utils.escapeHtml(cost.note || '—')}</td>
+              <td>${this._canWrite ? `<button class="btn btn-ghost" data-cost-action="edit" data-cost-id="${Utils.escapeHtml(cost.id)}">Editar</button>` : ''}</td>
+            </tr>`).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:32px">Nenhum custo indireto cadastrado.</td></tr>'}</tbody>
+        </table>
+      </div>
+    `;
+  },
+
+  _renderIndirectCostForm() {
+    const cost = this._editingCost || {};
+    const esc = value => Utils.escapeHtml(value ?? '');
+    const selected = (field, value) => (cost[field] ?? '') === value ? 'selected' : '';
+    const checked = cost.isActive !== false ? 'checked' : '';
+    return `
+      <div style="max-width:760px">
+        <div style="background:var(--bg-surface);border:1px solid var(--border-default);border-radius:var(--radius-lg);padding:var(--sp-6)">
+          <h3 style="font-family:var(--font-display);letter-spacing:.04em;margin-bottom:var(--sp-5)">${cost.id ? 'Editar custo indireto' : 'Novo custo indireto'}</h3>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="cost-name">Descrição</label><input class="form-input" id="cost-name" maxlength="160" value="${esc(cost.name)}" required></div>
+            <div class="form-group"><label class="form-label" for="cost-type">Natureza</label><select class="form-input" id="cost-type">
+              <option value="recurring" ${selected('costType', 'recurring')}>Recorrente</option>
+              <option value="usage_based" ${selected('costType', 'usage_based')}>Variável por uso</option>
+              <option value="credit_balance" ${selected('costType', 'credit_balance')}>Saldo de crédito</option>
+              <option value="credit_purchase" ${selected('costType', 'credit_purchase')}>Crédito informado</option>
+            </select></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="cost-amount">Valor</label><input class="form-input" id="cost-amount" type="number" min="0" step="0.01" value="${cost.amount ?? ''}" placeholder="Deixe vazio se ainda não souber"></div>
+            <div class="form-group"><label class="form-label" for="cost-currency">Moeda</label><select class="form-input" id="cost-currency">
+              <option value="" ${selected('currency', '')}>Não confirmada</option>
+              <option value="BRL" ${selected('currency', 'BRL')}>BRL — Real</option>
+              <option value="USD" ${selected('currency', 'USD')}>USD — Dólar americano</option>
+              <option value="EUR" ${selected('currency', 'EUR')}>EUR — Euro</option>
+              <option value="GBP" ${selected('currency', 'GBP')}>GBP — Libra esterlina</option>
+            </select></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="cost-cadence">Frequência</label><select class="form-input" id="cost-cadence">
+              <option value="monthly" ${selected('cadence', 'monthly')}>Mensal</option>
+              <option value="variable" ${selected('cadence', 'variable')}>Variável por uso</option>
+              <option value="once" ${selected('cadence', 'once')}>Uma vez / saldo</option>
+              <option value="" ${selected('cadence', '')}>Sem frequência</option>
+            </select></div>
+            <div class="form-group"><label class="form-label" for="cost-status">Conferência</label><select class="form-input" id="cost-status">
+              <option value="verified" ${selected('status', 'verified')}>Conferido</option>
+              <option value="reported" ${selected('status', 'reported')}>Informado, sem comprovante</option>
+              <option value="needs_confirmation" ${selected('status', 'needs_confirmation')}>Confirmar valor atual</option>
+              <option value="reconcile" ${selected('status', 'reconcile')}>Reconciliar divergência</option>
+              <option value="not_configured" ${selected('status', 'not_configured')}>Não configurado</option>
+            </select></div>
+          </div>
+          <div class="form-row">
+            <div class="form-group"><label class="form-label" for="cost-starts-on">Início (se conhecido)</label><input class="form-input" id="cost-starts-on" type="date" value="${esc(cost.startsOn)}"></div>
+            <div class="form-group"><label class="form-label" for="cost-expires-on">Validade/crédito (se aplicável)</label><input class="form-input" id="cost-expires-on" type="date" value="${esc(cost.expiresOn)}"></div>
+          </div>
+          <div class="form-group"><label class="form-label" for="cost-verified-on">Conferido em</label><input class="form-input" id="cost-verified-on" type="date" value="${esc(cost.verifiedOn)}"></div>
+          <div class="form-group"><label class="form-label" for="cost-note">Fonte e observações</label><textarea class="form-input" id="cost-note" rows="4" maxlength="2000">${esc(cost.note)}</textarea></div>
+          <label style="display:flex;gap:10px;align-items:center;margin:var(--sp-4) 0"><input id="cost-active" type="checkbox" ${checked}> Cadastro ativo</label>
+          <div style="display:flex;gap:var(--sp-3);margin-top:var(--sp-4)">
+            <button class="btn btn-primary" id="btn-save-indirect-cost" ${this._savingCost ? 'disabled' : ''}>Salvar cadastro</button>
+            <button class="btn btn-ghost" data-cost-action="cancel">Cancelar</button>
+          </div>
+        </div>
+      </div>
+    `;
   },
 
   _renderExtrato(finance) {
@@ -270,6 +406,21 @@ const FinanceiroModule = {
       const tab = e.target.closest('[data-fin-tab]');
       if (tab) { this._tab = tab.dataset.finTab; this._render(); this._bindEvents(); return; }
 
+      const costAction = e.target.closest('[data-cost-action]');
+      if (costAction) {
+        const action = costAction.dataset.costAction;
+        if (action === 'new') this._editingCost = {
+          costType: 'recurring', currency: '', cadence: 'monthly', status: 'reported', isActive: true,
+          startsOn: '', expiresOn: '', verifiedOn: '', note: '',
+        };
+        if (action === 'edit') this._editingCost = this._indirectCosts.find(cost => cost.id === costAction.dataset.costId) || null;
+        if (action === 'cancel') this._editingCost = null;
+        this._costFormOpen = ['new', 'edit'].includes(action) && (action !== 'edit' || Boolean(this._editingCost));
+        this._render(); this._bindEvents(); return;
+      }
+
+      if (e.target.closest('#btn-save-indirect-cost')) { this._saveIndirectCost(); return; }
+
       if (e.target.closest('#btn-salvar-lan')) { this._salvar(); return; }
 
       const del = e.target.closest('[data-fin-del]');
@@ -320,6 +471,46 @@ const FinanceiroModule = {
     this._tab = 'extrato';
     this._render();
     this._bindEvents();
+  },
+
+  async _saveIndirectCost() {
+    if (!this._serverMode || !this._canWrite || this._savingCost) return;
+    const rawAmount = document.getElementById('cost-amount')?.value.trim() ?? '';
+    const cost = {
+      ...(this._editingCost?.id ? { id: this._editingCost.id } : {}),
+      name: document.getElementById('cost-name')?.value.trim() ?? '',
+      costType: document.getElementById('cost-type')?.value,
+      amount: rawAmount === '' ? null : Number(rawAmount),
+      currency: document.getElementById('cost-currency')?.value || null,
+      cadence: document.getElementById('cost-cadence')?.value || null,
+      status: document.getElementById('cost-status')?.value,
+      startsOn: document.getElementById('cost-starts-on')?.value || null,
+      expiresOn: document.getElementById('cost-expires-on')?.value || null,
+      verifiedOn: document.getElementById('cost-verified-on')?.value || null,
+      note: document.getElementById('cost-note')?.value.trim() ?? '',
+      isActive: Boolean(document.getElementById('cost-active')?.checked),
+    };
+    if (!cost.name) { UI.toast('Informe uma descrição para o custo.', 'error'); return; }
+    if (cost.status === 'not_configured' && cost.amount !== null) { UI.toast('Um item não configurado não pode ter valor.', 'error'); return; }
+    if (cost.startsOn && cost.expiresOn && cost.expiresOn < cost.startsOn) { UI.toast('A validade deve ser posterior à data inicial.', 'error'); return; }
+
+    this._savingCost = true;
+    this._render(); this._bindEvents();
+    try {
+      const saved = cost.id ? await API.updateServerIndirectCost(cost) : await API.createServerIndirectCost(cost);
+      this._indirectCosts = cost.id
+        ? this._indirectCosts.map(item => item.id === saved.id ? saved : item)
+        : [...this._indirectCosts, saved];
+      this._editingCost = null;
+      this._costFormOpen = false;
+      UI.toast('Custo indireto salvo.', 'success');
+    } catch {
+      UI.toast('Não foi possível salvar o custo indireto.', 'danger');
+      this._costFormOpen = true;
+    } finally {
+      this._savingCost = false;
+      this._render(); this._bindEvents();
+    }
   },
 
   async _excluir(id) {
