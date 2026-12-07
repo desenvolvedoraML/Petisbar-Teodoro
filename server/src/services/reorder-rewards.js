@@ -1,0 +1,66 @@
+import {createHmac,randomBytes} from 'node:crypto';
+import {config} from '../config.js';
+
+export const REORDER_MINIMUM = 59;
+export const REORDER_GIFT = Object.freeze({productId:'p-aca001',quantity:1,options:{flavor:'natural'}});
+export const TOKEN_PATTERN = /^[0-9a-f]{32}$/;
+const statusComplete = ['Entregue','Concluído'];
+
+export function rewardPhoneDigest(value){
+  let phone=String(value||'').replace(/\D/g,'');
+  if(/^55\d{10,11}$/.test(phone))phone=phone.slice(2);
+  return /^[1-9]\d{9,10}$/.test(phone) ? createHmac('sha256',config.COOKIE_SECRET).update('reorder-batidinha-v1:'+phone).digest('hex') : null;
+}
+
+export async function issueReorderReward(db,order){
+  if(order.source!=='Cardápio Digital'||!['entrega','retirada'].includes(order.fulfillment_type)||!['Em Produção','Pronto','Saiu para Entrega',...statusComplete].includes(order.status)||!(Number(order.total)>0))return null;
+  const digest=rewardPhoneDigest(order.customer_phone);
+  if(!digest)return null;
+  const result=await db.query(`
+    INSERT INTO reorder_rewards(origin_order_id,token,phone_digest)
+    SELECT $1,$2,$3::varchar FROM app_settings s
+    WHERE s.key='storefront.reorderRewardStartsAt' AND $4::timestamptz >= (s.value #>> '{}')::timestamptz
+      AND NOT EXISTS (
+        SELECT 1 FROM reorder_reward_redemptions r JOIN orders o ON o.id=r.redeemed_order_id
+        WHERE r.phone_digest=$3 AND o.status<>'Cancelado'
+      )
+    ON CONFLICT(origin_order_id) DO NOTHING
+    RETURNING token`,[order.id,randomBytes(16).toString('hex'),digest,order.created_at]);
+  if(result.rowCount)return result.rows[0].token;
+  const existing=await db.query(`SELECT t.token FROM reorder_rewards t
+    WHERE t.origin_order_id=$1 AND NOT EXISTS(
+      SELECT 1 FROM reorder_reward_redemptions r JOIN orders o ON o.id=r.redeemed_order_id
+      WHERE r.phone_digest=t.phone_digest AND o.status<>'Cancelado')`,[order.id]);
+  return existing.rows[0]?.token||null;
+}
+
+export async function readReorderReward(db,token,{lock=false}={}){
+  if(!TOKEN_PATTERN.test(token))return {state:'invalid'};
+  const result=await db.query(`SELECT t.origin_order_id,t.phone_digest,o.status,
+      delivery.completed_at + interval '14 days' AS expires_at,
+      delivery.completed_at + interval '14 days' > now() AS in_time,
+      EXISTS(SELECT 1 FROM reorder_reward_redemptions r JOIN orders ro ON ro.id=r.redeemed_order_id
+          WHERE r.phone_digest=t.phone_digest AND ro.status<>'Cancelado') AS redeemed
+    FROM reorder_rewards t JOIN orders o ON o.id=t.origin_order_id
+    LEFT JOIN LATERAL (
+      SELECT min(h.created_at) AS completed_at FROM order_status_history h
+      WHERE h.order_id=o.id AND h.status IN ('Entregue','Concluído')
+    ) delivery ON true WHERE t.token=$1 ${lock?'FOR SHARE OF o':''}`,[token]);
+  const row=result.rows[0];
+  if(!row||row.status==='Cancelado')return {state:'invalid'};
+  if(row.redeemed)return {state:'used'};
+  if(!statusComplete.includes(row.status)||!row.expires_at)return {state:'pending'};
+  if(!row.in_time)return {state:'expired'};
+  return {state:'ready',originOrderId:row.origin_order_id,phoneDigest:row.phone_digest,expiresAt:row.expires_at};
+}
+
+// One use per customer even if multiple QR codes were printed. A fully
+// cancelled redemption can be replaced, but only inside a new order transaction.
+export async function redeemReorderReward(db,reward,orderId){
+  const r=await db.query(`INSERT INTO reorder_reward_redemptions(phone_digest,origin_order_id,redeemed_order_id)
+    VALUES($1,$2,$3) ON CONFLICT(phone_digest) DO UPDATE SET
+      origin_order_id=EXCLUDED.origin_order_id, redeemed_order_id=EXCLUDED.redeemed_order_id, created_at=now()
+    WHERE EXISTS(SELECT 1 FROM orders o WHERE o.id=reorder_reward_redemptions.redeemed_order_id AND o.status='Cancelado')
+    RETURNING redeemed_order_id`,[reward.phoneDigest,reward.originOrderId,orderId]);
+  return r.rowCount===1;
+}

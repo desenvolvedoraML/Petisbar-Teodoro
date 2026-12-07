@@ -1,5 +1,5 @@
 const Cardapio = {
-  privatePreview: false, storefront: null, loyaltyAvailable:false, reorderShortcuts: [], reorderChecked: false,
+  privatePreview: false, storefront: null, rewardToken:null, loyaltyAvailable:false, reorderShortcuts: [], reorderChecked: false,
   apiActive: false, products: [], promotions: [], cart: new Map(), productOptions: new Map(), flavoredIce: new Map(), combos: new Map(), pendingCustomization: null, pendingCombo: null, pendingComboCounts: new Map(), category: 'Todos', search: '', deliveryFee: 0, coupon: null, quote: null, quoteError: null, quoteSequence: 0, quoteBusy: false, tableNumber: '', fulfillmentType: null, refreshPromise: null, submitting: false, postalLookupSequence: 0, postalLookupValue: '',
   normalizePostalCode(value){return String(value||'').replace(/\D/g,'').slice(0,8)},
   deliveryAreaUnavailableMessage(){return 'Poxa, ainda não entregamos nessa região. Estamos trabalhando para ampliar nossa área e esperamos atender você em breve!'},
@@ -180,6 +180,7 @@ const Cardapio = {
   async init(){
     const params=new URLSearchParams(location.search);
     this.privatePreview=location.pathname==='/api/v1/storefront-preview/cardapio';
+    this.readRewardLink();
     this.tableNumber=this.privatePreview?'':(params.get('mesa')||'').trim().slice(0,20);
     if(this.privatePreview){
       document.title='Cardápio de teste — Petisbar Teodoro';
@@ -201,6 +202,7 @@ const Cardapio = {
     window.addEventListener('focus',()=>this.refresh());
   },
   bind(){
+    document.getElementById('remove-reorder-reward')?.addEventListener('click',()=>{this.removeReorderReward();this.renderCheckout()});
     document.getElementById('reorder-shortcuts').addEventListener('click',event=>{const button=event.target.closest('[data-reorder]');if(button)this.reorderOrder(button.dataset.reorder)});
     document.querySelectorAll('[data-store-tab]').forEach(tab=>tab.addEventListener('click',()=>{document.querySelectorAll('[data-store-tab]').forEach(item=>item.classList.toggle('active',item===tab));document.querySelectorAll('.store-panel').forEach(panel=>panel.classList.toggle('hidden',panel.id!==`store-panel-${tab.dataset.storeTab}`))}));
     document.getElementById('catalog-search').addEventListener('input',e=>{this.search=e.target.value.toLowerCase();this.renderCatalog()});
@@ -341,7 +343,41 @@ const Cardapio = {
     document.getElementById('cart-items').innerHTML=[...comboCards,...direct].join('');
     this.renderCheckout();
   },
-  renderCheckout(){const delivery=document.querySelector('[name="fulfillment"]:checked')?.value==='entrega',testMode=this.storefront?.allowOrdersWithoutStockForTesting===true,deliveryResult=delivery?this.deliveryForPostalCode(document.querySelector('[name="postalCode"]')?.value):null,deliveryFee=0,promoDiscount=this.quote?.promotionDiscount||0,discount=promoDiscount+(this.coupon?.discount||0),cartLines=[...this.cartData().map(i=>({product:i.product,quantity:i.quantity})),...this.comboLines().filter(i=>i.product).map(i=>({product:i.product,quantity:i.quantity}))],stockTotals=new Map();cartLines.forEach(i=>stockTotals.set(i.product.id,(stockTotals.get(i.product.id)||0)+i.quantity));const stockShort=[...stockTotals].some(([id,quantity])=>{const product=this.products.find(p=>p.id===id);return product&&this.stockLimit(product)<quantity}),priceMissing=!Number.isFinite(this.subtotal()),needsQuote=this.cart.size>0||this.combos.size>0,ready=this.apiActive&&Boolean(this.fulfillmentType)&&(this.storefront?.isOpen||testMode)&&!stockShort&&!priceMissing&&!this.submitting&&(!needsQuote||!this.quoteBusy)&&(!needsQuote||this.quote!==null)&&(!delivery||deliveryResult!==null);document.getElementById('address-fields').classList.toggle('hidden',!delivery);document.querySelectorAll('[data-delivery-required]').forEach(field=>field.required=delivery);document.getElementById('delivery-row').classList.toggle('hidden',!delivery);document.getElementById('coupon-section').classList.toggle('hidden',!this.apiActive);document.getElementById('discount-row').classList.toggle('hidden',!discount);document.getElementById('checkout-discount').textContent=`- ${this.money(discount)}`;document.getElementById('adult-field').classList.toggle('hidden',!this.hasAlcohol());document.getElementById('checkout-subtotal').textContent=priceMissing?'Preço indisponível':this.money(this.quote?.subtotalNormal??this.subtotal());document.getElementById('checkout-delivery').textContent=delivery?(deliveryResult?'Grátis':'Área não atendida'):'R$ 0,00';document.getElementById('checkout-total').textContent=priceMissing?'Preço indisponível':this.money(Math.max(0,(this.quote?.subtotalNormal??this.subtotal())+(delivery&&this.apiActive?deliveryFee:0)-discount));const btn=document.getElementById('checkout-button');btn.textContent=testMode?'Simular pedido':'Confirmar pedido';btn.disabled=!ready;document.getElementById('checkout-help').textContent=!this.apiActive?'Cardápio indisponível. Aguarde a conexão com o ERP.':!this.storefront.isOpen&&!testMode?'A loja está fechada no momento.':this.quoteBusy?'Calculando promoções…':needsQuote&&!this.quote?`Não foi possível confirmar preço/promoção no ERP${this.quoteError?`: ${this.couponError(this.quoteError)}`:'. Atualize o carrinho.'}`:priceMissing?'O preço de uma opção mudou. Remova o item e escolha novamente.':delivery&&!deliveryResult?this.deliveryAreaUnavailableMessage():stockShort?'O estoque de um item do carrinho mudou. Ajuste a quantidade.':testMode?'Modo de teste: o checkout será validado e calculado, mas nenhum pedido será gravado no ERP.':delivery?'Entrega grátis nas regiões atendidas.':'O pedido será enviado ao estabelecimento para confirmação.'},
+  readRewardLink(){
+    const token=location.hash.match(/^#batidinha=([0-9a-f]{32}|demo)$/)?.[1];
+    if(this.privatePreview){this.rewardToken=token==='demo'?'demo':null;return;}
+    try{
+      if(token&&token!=='demo')sessionStorage.setItem('petisbar.reorderReward',token);
+      const saved=token&&token!=='demo'?token:sessionStorage.getItem('petisbar.reorderReward');
+      this.rewardToken=/^[0-9a-f]{32}$/.test(saved||'')?saved:null;
+    }catch{this.rewardToken=token&&token!=='demo'?token:null}
+    if(token&&typeof history!=='undefined')history.replaceState(null,'',location.pathname+location.search);
+  },
+  removeReorderReward(){
+    this.rewardToken=null;
+    if(!this.privatePreview)try{sessionStorage.removeItem('petisbar.reorderReward')}catch{}
+  },
+  rewardMessage(error){
+    return {
+      reorder_reward_minimum:'Adicione R$ 59 em produtos para resgatar a batidinha.',
+      reorder_reward_not_combinable:'Este benefício não acumula com outras promoções, cupons ou saldo de fidelidade.',
+      reorder_reward_invalid:'Não foi possível validar o benefício. Confira o QR da sua comanda.',
+      reorder_reward_pending:'Conclua o pedido anterior antes de resgatar.',
+      reorder_reward_used:'Este benefício já foi usado.',
+      reorder_reward_expired:'O benefício venceu.',
+      reorder_reward_phone:'Use o mesmo telefone do pedido que recebeu o QR.',
+    }[error]||'Não foi possível aplicar o benefício.';
+  },
+  renderReorderReward(){
+    const row=document.getElementById('reorder-reward-row');
+    if(!row)return;
+    row.classList.toggle('hidden',!this.rewardToken);
+    const help=document.getElementById('reorder-reward-message');
+    if(!this.rewardToken||!help)return;
+    const subtotal=Number(this.quote?.subtotalNormal??0);
+    help.textContent=subtotal>=59?'Cortesia no pedido sem outras promoções. Confirme com o telefone usado no pedido anterior.':'Adicione R$ 59 em produtos para resgatar a cortesia.';
+  },
+  renderCheckout(){this.renderReorderReward();const delivery=document.querySelector('[name="fulfillment"]:checked')?.value==='entrega',testMode=this.storefront?.allowOrdersWithoutStockForTesting===true,deliveryResult=delivery?this.deliveryForPostalCode(document.querySelector('[name="postalCode"]')?.value):null,deliveryFee=0,promoDiscount=this.quote?.promotionDiscount||0,discount=promoDiscount+(this.coupon?.discount||0),cartLines=[...this.cartData().map(i=>({product:i.product,quantity:i.quantity})),...this.comboLines().filter(i=>i.product).map(i=>({product:i.product,quantity:i.quantity}))],stockTotals=new Map();cartLines.forEach(i=>stockTotals.set(i.product.id,(stockTotals.get(i.product.id)||0)+i.quantity));const stockShort=[...stockTotals].some(([id,quantity])=>{const product=this.products.find(p=>p.id===id);return product&&this.stockLimit(product)<quantity}),priceMissing=!Number.isFinite(this.subtotal()),needsQuote=this.cart.size>0||this.combos.size>0,ready=this.apiActive&&Boolean(this.fulfillmentType)&&(this.storefront?.isOpen||testMode)&&!stockShort&&!priceMissing&&!this.submitting&&(!needsQuote||!this.quoteBusy)&&(!needsQuote||this.quote!==null)&&(!delivery||deliveryResult!==null);document.getElementById('address-fields').classList.toggle('hidden',!delivery);document.querySelectorAll('[data-delivery-required]').forEach(field=>field.required=delivery);document.getElementById('delivery-row').classList.toggle('hidden',!delivery);document.getElementById('coupon-section').classList.toggle('hidden',!this.apiActive);document.getElementById('discount-row').classList.toggle('hidden',!discount);document.getElementById('checkout-discount').textContent=`- ${this.money(discount)}`;document.getElementById('adult-field').classList.toggle('hidden',!this.hasAlcohol());document.getElementById('checkout-subtotal').textContent=priceMissing?'Preço indisponível':this.money(this.quote?.subtotalNormal??this.subtotal());document.getElementById('checkout-delivery').textContent=delivery?(deliveryResult?'Grátis':'Área não atendida'):'R$ 0,00';document.getElementById('checkout-total').textContent=priceMissing?'Preço indisponível':this.money(Math.max(0,(this.quote?.subtotalNormal??this.subtotal())+(delivery&&this.apiActive?deliveryFee:0)-discount));const btn=document.getElementById('checkout-button');btn.textContent=testMode?'Simular pedido':'Confirmar pedido';btn.disabled=!ready;document.getElementById('checkout-help').textContent=!this.apiActive?'Cardápio indisponível. Aguarde a conexão com o ERP.':!this.storefront.isOpen&&!testMode?'A loja está fechada no momento.':this.quoteBusy?'Calculando promoções…':needsQuote&&!this.quote?`Não foi possível confirmar preço/promoção no ERP${this.quoteError?`: ${this.couponError(this.quoteError)}`:'. Atualize o carrinho.'}`:priceMissing?'O preço de uma opção mudou. Remova o item e escolha novamente.':delivery&&!deliveryResult?this.deliveryAreaUnavailableMessage():stockShort?'O estoque de um item do carrinho mudou. Ajuste a quantidade.':testMode?'Modo de teste: o checkout será validado e calculado, mas nenhum pedido será gravado no ERP.':delivery?'Entrega grátis nas regiões atendidas.':'O pedido será enviado ao estabelecimento para confirmação.'},
   async refreshQuote(){const sequence=++this.quoteSequence,items=this.cartPayloadItems(),combos=this.allPromotionsPayload();if(!items.length&&!combos.length){this.quote=null;this.quoteError=null;this.quoteBusy=false;this.renderCheckout();return}this.quoteBusy=true;this.quoteError=null;this.renderCheckout();try{const response=await fetch(this.endpoint('/public/pricing/quote'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fulfillmentType:this.fulfillmentType,items,combos}),signal:AbortSignal.timeout(8000)});const body=await response.json();if(!response.ok)throw new Error(body.error);if(sequence!==this.quoteSequence)return;this.quote={subtotalNormal:body.data.subtotalNormal,promotionDiscount:body.data.promotions.reduce((sum,promo)=>sum+Number(promo.discount||0),0),promotions:body.data.promotions,rejectedPromotions:body.data.rejectedPromotions};this.renderCart()}catch(error){if(sequence===this.quoteSequence){this.quote=null;this.quoteError=error.message;this.renderCheckout()}}finally{if(sequence===this.quoteSequence){this.quoteBusy=false;this.renderCheckout()}}},
   clearCoupon(message=''){this.coupon=null;document.getElementById('coupon-status').textContent=message;this.renderCheckout()},
   couponError(code){return({coupon_already_used:'Este cupom já foi usado por este telefone.',first_order_only:'Este cupom é somente para o primeiro pedido deste telefone.',coupon_not_found:'Cupom inválido ou fora da validade.',coupon_not_combinable:'Este cupom não acumula com a promoção aplicada.',invalid_phone:'Digite um WhatsApp válido para aplicar o cupom.',product_unavailable:'Um produto do carrinho não está mais disponível.',product_unavailable_for_fulfillment:'O copão com whisky está disponível somente para retirada.',product_options_required:'Escolha todas as opções obrigatórias do produto.',product_options_invalid:'Uma opção escolhida não é válida para este produto.',combo_group_required:'Escolha os componentes obrigatórios do combo.',combo_group_quantity:'Confira a quantidade escolhida em cada grupo.',combo_product_not_allowed:'Um produto escolhido não faz parte deste combo.',combo_options_not_allowed:'Uma opção escolhida não está disponível neste combo.',combo_price_exceeds_normal:'O preço do combo está acima do preço normal dos componentes.',promotion_not_started:'Esta promoção ainda não começou.',promotion_expired:'Esta promoção terminou.'})[code]||'Não foi possível validar o preço, a promoção ou o cupom.'},
@@ -447,7 +483,9 @@ const Cardapio = {
     try{
       await this.refresh();
       await this.refreshQuote();
-      const payload=this.payload(form);payload.expectedTestMode=this.storefront?.allowOrdersWithoutStockForTesting===true;const error=this.validate(payload);
+      const payload=this.payload(form);
+      if(this.rewardToken)payload.reorderRewardToken=this.rewardToken;
+      payload.expectedTestMode=this.storefront?.allowOrdersWithoutStockForTesting===true;const error=this.validate(payload);
       if(error){this.toast(error);return}
       payload.idempotencyKey=this.privatePreview?crypto.randomUUID():await this.idempotencyKeyFor(payload);
       const response=await fetch(this.endpoint('/public/orders'),{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':payload.idempotencyKey},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
@@ -461,10 +499,12 @@ const Cardapio = {
           this.setLoyaltyAvailable(false);this.toast('O saldo de fidelidade não está disponível. Confira e confirme o pedido sem o desconto.');
         }else if(body.error==='test_mode_changed'){
           await this.refresh();this.toast('O modo de teste foi desativado. Confira o carrinho antes de continuar.');
-        }else this.toast(this.couponError(body.error));
+        }else if(String(body.error||'').startsWith('reorder_reward_'))this.toast(this.rewardMessage(body.error));
+        else this.toast(this.couponError(body.error));
         return;
       }
       if(this.privatePreview && body.data?.simulated!==true)throw new Error('preview_response_required');
+      if(body.data?.giftApplied===true)this.removeReorderReward();
       const paymentIsPix=String(body.data?.paymentMethod||payload.paymentMethod||'').trim().toLowerCase()==='pix';
       this.pixRequest=null;
       document.getElementById('pix-payment')?.classList.add('hidden');
@@ -476,7 +516,7 @@ const Cardapio = {
       if(body.data.simulated){
         if(confirmationNumber)confirmationNumber.textContent='Simulação concluída';
         if(confirmationMessage)confirmationMessage.textContent=this.privatePreview
-          ? `Total simulado: ${this.money(Number(body.data.total))}. Nenhum pedido ou pagamento foi criado.`
+          ? `Total simulado: ${this.money(Number(body.data.total))}.${body.data.giftApplied?' Batidinha de Açaí incluída na simulação.':''} Nenhum pedido ou pagamento foi criado.`
           : 'Checkout validado. Nenhum pedido foi gravado nem enviado ao estabelecimento.';
         document.getElementById('pix-payment')?.classList.add('hidden');
         if(trackingLink)trackingLink.classList.add('hidden');
@@ -484,7 +524,7 @@ const Cardapio = {
         this.toast('Simulação concluída. Nenhum pedido foi enviado ao ERP.');
       }else{
         if(confirmationNumber)confirmationNumber.textContent=`Pedido #${body.data.orderNumber}`;
-        if(confirmationMessage)confirmationMessage.textContent='Seu pedido foi registrado.';
+        if(confirmationMessage)confirmationMessage.textContent=body.data.giftApplied?'Seu pedido foi registrado com a Batidinha de Açaí de cortesia.':'Seu pedido foi registrado.';
         if(trackingLink)trackingLink.classList.remove('hidden');
         if(confirmation){confirmation.classList.remove('hidden');confirmation.scrollIntoView({behavior:'smooth',block:'center'});}
         this.toast(`Pedido #${body.data.orderNumber} recebido!`);

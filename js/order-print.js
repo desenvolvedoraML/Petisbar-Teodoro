@@ -1,5 +1,23 @@
 /* Comanda do pedido: impressão pelo navegador ou exportação local de 58 mm. */
 const OrderPrinter = {
+  _logoPromise: null,
+  _loadLogo() {
+    if(typeof Image==='undefined')return null;
+    if(!this._logoPromise)this._logoPromise=new Promise(resolve=>{
+      const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>resolve(null);
+      image.src='../assets/petisbar-logo-comanda.png';
+    });
+    return this._logoPromise;
+  },
+  _rewardQr(ticket){
+    if(typeof qrcode!=='function')return null;
+    const token=ticket.isSample?'demo':ticket.rewardToken;
+    if(!token||(!ticket.isSample&&!/^[0-9a-f]{32}$/.test(token)))return null;
+    const qr=qrcode(0,'M');
+    qr.addData('https://petisbarteodoro.com.br/volte.html#'+token);
+    qr.make();
+    return qr;
+  },
   _left: ['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'],
   _middle: ['0100111','0110011','0011011','0100001','0011101','0111001','0000101','0010001','0001001','0010111'],
   _right: ['1110010','1100110','1101100','1000010','1011100','1001110','1010000','1000100','1001000','1110100'],
@@ -101,7 +119,7 @@ const OrderPrinter = {
     if (line) rows.push(line);
     return rows;
   },
-  _mobileCanvas(ticket) {
+  _mobileCanvas(ticket, brandLogo = null) {
     // 58-mm paper, 48-mm print head at 203 dpi (384 dots). Render locally.
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d');
@@ -124,7 +142,12 @@ const OrderPrinter = {
       y += 13;
     };
     const fulfillment = { entrega: 'Entrega', retirada: 'Retirada no balcão', salao: 'Salão' }[ticket.fulfillmentType];
-    text('PETISBAR', 28, true, true);
+    if(brandLogo){
+      const logoWidth=248,logoHeight=Math.round(logoWidth*brandLogo.height/brandLogo.width);
+      const top=y+4;
+      draw.push(()=>ctx.drawImage(brandLogo,Math.round((width-logoWidth)/2),top,logoWidth,logoHeight));
+      y+=logoHeight+14;
+    }else text('PETISBAR', 28, true, true);
     if (ticket.isSample) text('TESTE — SEM VALIDADE', 22, true, true);
     if (!ticket.isSample) text(`Pedido #${Number(ticket.orderNumber)}`, 27, true, true);
     text(fulfillment, 20, false, true);
@@ -153,6 +176,8 @@ const OrderPrinter = {
       text(`Total: ${total}`, 24, true);
     }
     rule();
+    text('EXPEDIÇÃO · USO DA LOJA',17,true,true);
+    y+=4;
     // Order zero is rejected by dispatch, so the sample checks print quality
     // without a barcode that could move a real order into routing.
     const barcodeOrderNumber = ticket.isSample ? 0 : ticket.orderNumber;
@@ -166,6 +191,38 @@ const OrderPrinter = {
     if (ticket.isSample) text('Código de teste, sem pedido', 17, false, true);
     y += 6;
     text('Até aqui nos ajudou o Senhor', 19, true, true);
+    const rewardQr=this._rewardQr(ticket);
+    if(rewardQr){
+      y += 18;
+      const separatorY = y;
+      draw.push(() => {
+        for (let x = margin; x < width - margin - 3; x += 11) ctx.fillRect(x, separatorY, 6, 2);
+      });
+      y += 16;
+      text('PRESENTE DA PRÓXIMA COMPRA', 16, true, true);
+      y += 5;
+      text('Sua próxima batidinha', 25, true, true);
+      text('é por nossa conta!', 25, true, true);
+      y += 3;
+      text('Batidinha de Açaí · 300 ml', 20, true, true);
+      text('No próximo pedido a partir de R$ 59', 17, false, true);
+      y += 4;
+      const qr = rewardQr, size=qr.getModuleCount();
+      const scale = 5, quiet = 4 * scale;
+      const totalQrWidth = size * scale + 2 * quiet;
+      const qrX = Math.floor((width - totalQrWidth) / 2) + quiet, qrY = y + quiet;
+      draw.push(() => {
+        for (let row = 0; row < size; row++) for (let column = 0; column < size; column++) {
+          if (qr.isDark(row,column)) ctx.fillRect(qrX + column * scale, qrY + row * scale, scale, scale);
+        }
+      });
+      y += totalQrWidth;
+      text('Escaneie e revele seu benefício', 18, true, true);
+      y += 3;
+      text('14 dias · uso único · não cumulativo', 16, false, true);
+      y += 4;
+      if(ticket.isSample)text('AMOSTRA · QR SEM RESGATE', 15, true, true);
+    }
     canvas.width = width;
     canvas.height = y + 12;
     ctx.fillStyle = '#fff';
@@ -234,8 +291,10 @@ const OrderPrinter = {
       dialog.setAttribute('role', 'dialog');
       dialog.style.cssText = 'position:fixed;inset:5vh 0 auto;margin:0 auto;z-index:9999;box-shadow:0 0 0 100vmax #0009';
     }
+    const render = brandLogo => {
+    if(finished)return;
     try {
-      const canvas = this._mobileCanvas(ticket);
+      const canvas = this._mobileCanvas(ticket,brandLogo);
       dialog.querySelector('[data-ticket-canvas]').append(canvas);
       canvas.toBlob(blob => {
         if (finished) return;
@@ -255,6 +314,9 @@ const OrderPrinter = {
         });
       }, 'image/png');
     } catch { status.textContent = 'Não foi possível gerar a imagem.'; }
+    };
+    const logo=this._loadLogo();
+    if(logo)void logo.then(render);else render(null);
     return true;
   },
   print(ticket, popup = null) {
@@ -273,7 +335,9 @@ const OrderPrinter = {
       const details = this.optionSummary(item.options);
       return `<li><strong>${Number(item.quantity)}×</strong> ${Utils.escapeHtml(item.name)}${details ? `<small>${Utils.escapeHtml(details)}</small>` : ''}</li>`;
     }).join('');
-    target.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Comanda #${orderNumber}</title><style>@page{size:80mm auto;margin:4mm}*{box-sizing:border-box}body{font:12px/1.35 Arial,sans-serif;color:#111;width:72mm;margin:0}h1{font-size:18px;margin:0 0 2px;text-align:center}h2{font-size:14px;margin:10px 0 4px;border-bottom:1px solid #111;padding-bottom:3px}p{margin:2px 0}ul{list-style:none;padding:0;margin:5px 0}li{padding:3px 0;border-bottom:1px dotted #777}li small{display:block;margin-left:20px;color:#444}.meta{font-size:11px}.barcode{margin:10px 0 3px;width:100%;height:70px}strong{font-weight:700}.notes{border:1px solid #111;padding:5px;margin-top:8px}</style></head><body><h1>PETISBAR</h1><p style="text-align:center">${ticket.isSample ? 'TESTE — SEM VALIDADE' : `Pedido #${orderNumber}`}</p><h2>Produção</h2><ul>${items}</ul><h2>Entrega</h2><p><strong>${Utils.escapeHtml(ticket.clientName || 'Cliente')}</strong></p><p class="meta">${Utils.escapeHtml(ticket.customerPhone || '')}</p><p class="meta">${Utils.escapeHtml(addressText)}</p><p class="meta">Pagamento: ${Utils.escapeHtml(ticket.paymentMethod || '')}</p>${ticket.notes ? `<div class="notes">Obs.: ${Utils.escapeHtml(ticket.notes)}</div>` : ''}${ticket.isSample ? '' : `<div class="barcode">${this._barcodeSvg(orderNumber)}</div><p style="text-align:center;font-size:10px">Leia este código na expedição</p>`}</body></html>`);
+    const qr=this._rewardQr(ticket);
+    const rewardBlock=qr?`<section style="text-align:center;border-top:1px dashed #111;margin-top:9px;padding-top:8px"><strong>Sua próxima batidinha é por nossa conta!</strong><p>Batidinha de Açaí · 300 ml</p><p>No próximo pedido a partir de R$ 59</p><div style="max-width:44mm;margin:auto">${qr.createSvgTag({cellSize:4,margin:16,scalable:true})}</div><p>Escaneie e revele seu benefício</p><p>14 dias · uso único · não cumulativo</p>${ticket.isSample?'<p>AMOSTRA · QR SEM RESGATE</p>':''}</section>`:'';
+    target.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Comanda #${orderNumber}</title><style>@page{size:80mm auto;margin:4mm}*{box-sizing:border-box}body{font:12px/1.35 Arial,sans-serif;color:#111;width:72mm;margin:0}h1{font-size:18px;margin:0 0 2px;text-align:center}h2{font-size:14px;margin:10px 0 4px;border-bottom:1px solid #111;padding-bottom:3px}p{margin:2px 0}ul{list-style:none;padding:0;margin:5px 0}li{padding:3px 0;border-bottom:1px dotted #777}li small{display:block;margin-left:20px;color:#444}.meta{font-size:11px}.barcode{margin:10px 0 3px;width:100%;height:70px}strong{font-weight:700}.notes{border:1px solid #111;padding:5px;margin-top:8px}</style></head><body><h1>PETISBAR</h1><p style="text-align:center">${ticket.isSample ? 'TESTE — SEM VALIDADE' : `Pedido #${orderNumber}`}</p><h2>Produção</h2><ul>${items}</ul><h2>Entrega</h2><p><strong>${Utils.escapeHtml(ticket.clientName || 'Cliente')}</strong></p><p class="meta">${Utils.escapeHtml(ticket.customerPhone || '')}</p><p class="meta">${Utils.escapeHtml(addressText)}</p><p class="meta">Pagamento: ${Utils.escapeHtml(ticket.paymentMethod || '')}</p>${ticket.notes ? `<div class="notes">Obs.: ${Utils.escapeHtml(ticket.notes)}</div>` : ''}${ticket.isSample ? '' : `<div class="barcode">${this._barcodeSvg(orderNumber)}</div><p style="text-align:center;font-size:10px">Leia este código na expedição</p>`}<p style="text-align:center;font-weight:bold">Até aqui nos ajudou o Senhor</p>${rewardBlock}</body></html>`);
     // Register from the ERP script instead of injecting an inline script:
     // the production CSP is inherited by the blank print window.
     target.addEventListener('load', () => {

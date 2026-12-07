@@ -1,3 +1,4 @@
+import {REORDER_MINIMUM,REORDER_GIFT,readReorderReward,redeemReorderReward,rewardPhoneDigest} from '../services/reorder-rewards.js';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -24,6 +25,7 @@ const orderSchema = z.object({
   paymentMethod: z.enum(['Pix', 'Dinheiro', 'Cartão na entrega']), notes: z.string().trim().max(500).default(''),
   couponCode: z.string().trim().max(40).default(''), adultConfirmed: z.boolean().default(false), website: z.string().max(0).optional(),
   expectedTestMode: z.boolean().optional(),
+  reorderRewardToken: z.string().regex(/^(?:[0-9a-f]{32}|demo)$/).optional(),
   idempotencyKey:z.string().uuid(), useLoyalty:z.boolean().default(false), items: z.array(itemSchema).max(30).default([]), combos:z.array(comboSchema).max(10).default([]),
 }).refine(data=>data.items.length+data.combos.flatMap(c=>c.selections.flatMap(g=>g.items)).length>0);
 const idempotencySchema = z.string().trim().min(16).max(200);
@@ -138,6 +140,13 @@ export default async function publicOrderRoutes(app) {
     }))};
   });
 
+  app.post('/public/reorder-reward/validate',{config:{rateLimit:{max:20,timeWindow:'1 minute'}}},async(request,reply)=>{
+    reply.header('Cache-Control','no-store');
+    const token=request.body?.token;
+    if(typeof token!=='string'||!/^[0-9a-f]{32}$/.test(token))return {data:{state:'invalid'}};
+    const result=await readReorderReward(app.db,token);
+    return {data:{state:result.state,expiresAt:result.expiresAt??null}};
+  });
   app.post('/public/coupons/validate', { config:{rateLimit:{max:20,timeWindow:'1 minute'}} }, async (request,reply) => {
     const parsed=couponSchema.safeParse(request.body); if(!parsed.success)return reply.code(400).send({error:'validation_error'});
     const phone=normalizePhone(parsed.data.phone); if(!validPhone(phone))return reply.code(400).send({error:'invalid_phone'});
@@ -194,8 +203,31 @@ export default async function publicOrderRoutes(app) {
       }
       const storefrontResult=await client.query("SELECT key,value FROM app_settings WHERE key=ANY($1::text[])"+settingsLock,[['horario','storefront.isOpen','storefront.hours','storefront.deliveryZones']]);
       const storefrontValues=Object.fromEntries(storefrontResult.rows.map(row=>[row.key,row.value]));
-      const priced=await calculatePromotions(client,input.items,input.combos,{lock:!privatePreview,fulfillmentType:input.fulfillmentType}); if(priced.error){await client.query('ROLLBACK');return reply.code(409).send({error:priced.error,details:priced});}
+      let reward=null;
+      const rewardRequested=Boolean(input.reorderRewardToken);
+      const rewardError=async(error,code=409)=>{await client.query('ROLLBACK');return reply.code(code).send({error});};
+      if(rewardRequested){
+        if(input.tableNumber||input.combos.length||input.couponCode||input.useLoyalty)return rewardError('reorder_reward_not_combinable');
+        if(testStockMode){
+          if(!privatePreview||input.reorderRewardToken!=='demo')return rewardError('reorder_reward_invalid');
+        }else{
+          reward=await readReorderReward(client,input.reorderRewardToken,{lock:true});
+          if(reward.state!=='ready')return rewardError('reorder_reward_'+reward.state);
+          if(reward.phoneDigest!==rewardPhoneDigest(phone))return rewardError('reorder_reward_phone');
+        }
+      }
+      const priced=await calculatePromotions(client,rewardRequested?[...input.items,REORDER_GIFT]:input.items,input.combos,{lock:!privatePreview,fulfillmentType:input.fulfillmentType});
+      if(priced.error){await client.query('ROLLBACK');return reply.code(409).send({error:priced.error,details:priced});}
       if(!pricesMatch(input.items,priced)){await client.query('ROLLBACK');return reply.code(409).send({error:'catalog_changed'});}
+      if(rewardRequested){
+        if(priced.promotions.length)return rewardError('reorder_reward_not_combinable');
+        const item=priced.items.at(-1);
+        if(item?.productId!==REORDER_GIFT.productId)return rewardError('reorder_reward_invalid');
+        const paidSubtotal=roundMoney(priced.subtotal-item.subtotal);
+        if(paidSubtotal<REORDER_MINIMUM)return rewardError('reorder_reward_minimum',422);
+        priced.subtotal=paidSubtotal;
+        Object.assign(item,{name:item.name+' — Cortesia da próxima compra',unitPrice:0,subtotal:0});
+      }
       const manuallyEnabled=storefrontValues['storefront.isOpen']===undefined?defaultStorefront.isOpen:Boolean(storefrontValues['storefront.isOpen']);
       const hours=String(storefrontValues['storefront.hours']??defaultStorefront.hours);
       const deliveryZones=storefrontValues['storefront.deliveryZones'] && typeof storefrontValues['storefront.deliveryZones']==='object' ? storefrontValues['storefront.deliveryZones'] : defaultStorefront.deliveryZones;
@@ -231,7 +263,7 @@ export default async function publicOrderRoutes(app) {
       }
       const total=roundMoney(Math.max(0,priced.subtotal+deliveryFee-discount));
       if(testStockMode){
-        const response={data:{testMode:true,simulated:true,status:'Simulação concluída',paymentMethod:input.paymentMethod,subtotal:priced.subtotal,subtotalNormal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,name:p.name,discount:p.discount,items:p.items,comboGroups:p.comboGroups||[]})),rejectedPromotions:priced.rejectedPromotions}};
+        const response={data:{testMode:true,simulated:true,...(rewardRequested?{giftApplied:true}:{}),status:'Simulação concluída',paymentMethod:input.paymentMethod,subtotal:priced.subtotal,subtotalNormal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,name:p.name,discount:p.discount,items:p.items,comboGroups:p.comboGroups||[]})),rejectedPromotions:priced.rejectedPromotions}};
         await client.query('COMMIT');
         return reply.code(200).send(response);
       }
@@ -244,6 +276,7 @@ export default async function publicOrderRoutes(app) {
       // libera o pedido para aceite, mas não inicia a produção sozinho.
       const initialStatus=input.paymentMethod==='Pix'?'Aguardando Pagamento':'Novo';
       await client.query("INSERT INTO orders (id,order_number,source,client_name,customer_phone,status,subtotal,delivery_fee,discount,total,payment_method,notes,fulfillment_type,delivery_address,promotion_discount,coupon_discount,coupon_code,customer_account_id,table_number,client_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",[id,orderNumber,source,input.customer.name,input.customer.phone,initialStatus,priced.subtotal,deliveryFee,discount,total,input.paymentMethod,notes,input.fulfillmentType,input.address,priced.promotionDiscount,couponDiscount,coupon?.code||null,request.customer?.id||null,input.tableNumber||null,request.customer?.client_id||null]);
+      if(reward&&!(await redeemReorderReward(client,reward,id)))return rewardError('reorder_reward_used');
       const reservation=await reserveOrderStock(client,{orderId:id,items:priced.items});
       if(reservation.error){await client.query('ROLLBACK');return reply.code(409).send({error:reservation.error,details:reservation});}
       for(const application of priced.promotions){
@@ -260,7 +293,7 @@ export default async function publicOrderRoutes(app) {
       const trackingToken=randomBytes(32).toString('hex');
       await client.query(`INSERT INTO order_tracking_tokens (order_id,token_hash,expires_at) VALUES ($1,$2,now()+interval '30 days')`,[id,hashToken(trackingToken)]);
       if(idempotencyKey)await client.query(`INSERT INTO order_idempotency_keys (idempotency_key_hash,request_hash,order_id,customer_account_id,expires_at) VALUES ($1,$2,$3,$4,now()+interval '30 days')`,[hashToken(idempotencyKey),requestHash,id,request.customer?.id||null]);
-      const response={data:{id,orderNumber,status:initialStatus,paymentMethod:input.paymentMethod,subtotal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,discount:p.discount})),trackingToken}};
+      const response={data:{id,orderNumber,...(rewardRequested?{giftApplied:true}:{}),status:initialStatus,paymentMethod:input.paymentMethod,subtotal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,discount:p.discount})),trackingToken}};
       await client.query('UPDATE public_order_idempotency SET order_id=$2,response=$3 WHERE idempotency_key=$1',[input.idempotencyKey,id,response]);
       let customerEmail = null;
       if (request.customer?.id) {
