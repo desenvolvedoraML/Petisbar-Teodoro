@@ -278,6 +278,24 @@ const API = {
     }));
   },
 
+  async getServerIndirectCosts() {
+    return (await this._request('/finance/indirect-costs')).data;
+  },
+
+  async createServerIndirectCost(cost) {
+    return (await this._request('/finance/indirect-costs', {
+      method: 'POST',
+      body: JSON.stringify(cost),
+    })).data;
+  },
+
+  async updateServerIndirectCost(cost) {
+    return (await this._request(`/finance/indirect-costs/${encodeURIComponent(cost.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(cost),
+    })).data;
+  },
+
   async createServerFinanceEntry(entry) {
     const saved = (await this._request('/finance/entries', {
       method: 'POST',
