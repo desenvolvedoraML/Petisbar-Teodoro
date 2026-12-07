@@ -1,6 +1,19 @@
+import {claimStamp,stampCard} from '../services/loyalty-stamps.js';
 import { authenticateCustomer } from '../middleware/customer-auth.js';
 
 export default async function customerOrderRoutes(app) {
+  app.get('/customer/stamps',{preHandler:authenticateCustomer},async(request,reply)=>{
+    reply.header('Cache-Control','no-store');
+    return {data:await stampCard(app.db,request.customer.id)};
+  });
+  app.post('/customer/stamps/claim',{preHandler:authenticateCustomer,config:{rateLimit:{max:12,timeWindow:'1 minute'}}},async(request,reply)=>{
+    reply.header('Cache-Control','no-store');
+    const token=request.body?.token;
+    if(typeof token!=='string'||!/^[0-9a-f]{64}$/.test(token))return reply.code(404).send({error:'stamp_claim_invalid'});
+    const status=await claimStamp(app.db,token,request.customer.id);
+    if(!status)return reply.code(404).send({error:'stamp_claim_invalid'});
+    return {data:{status}};
+  });
   app.get('/customer/loyalty', { preHandler: authenticateCustomer }, async request => {
     const result = await app.db.query(`SELECT COALESCE(SUM(CASE WHEN entry_type IN ('credito','ajuste') THEN amount ELSE -amount END),0) AS balance
       FROM cashback_ledger WHERE customer_account_id=$1 AND (expires_at IS NULL OR expires_at>now())`, [request.customer.id]);
@@ -14,7 +27,7 @@ export default async function customerOrderRoutes(app) {
     const ids=orders.rows.map(order=>order.id);
     const [items,promotions]=await Promise.all([
       app.db.query(`SELECT order_id,product_id,name,quantity,options-'_stockEffects' AS options,promotion_application_id,combo_group_id,combo_group_name
-        FROM order_items WHERE order_id=ANY($1::text[]) ORDER BY order_id,id`,[ids]),
+        FROM order_items WHERE order_id=ANY($1::text[]) AND NOT (options ? '_petisbarGift') AND NOT (subtotal=0 AND name LIKE '% — Cortesia da próxima compra') ORDER BY order_id,id`,[ids]),
       app.db.query(`SELECT id,order_id,promotion_id,code,name,rule_type,item_snapshot FROM promotion_applications
         WHERE order_id=ANY($1::text[]) ORDER BY order_id,created_at,id`,[ids]),
     ]);

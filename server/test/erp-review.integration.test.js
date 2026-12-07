@@ -313,6 +313,67 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       await q("UPDATE order_status_history SET created_at=now()-interval '15 days' WHERE order_id=$1 AND status='Entregue'",[order.id]);
       assert.equal((await reveal()).data.state,'expired');
     });
+    await t.test('cartão de 10 selos: login opcional, vínculo seguro, conclusão, resgate único e estorno',async()=>{
+      const item='stamp-potato-'+tag;
+      await call('POST','/products',{id:item,nome:'Batata paga de teste',categoria:'BATATAS RECHEADAS',precoVenda:30,estoqueAtual:90},true,201);
+      // Replace only the isolated fixture recipe with an inventory-backed gift.
+      await q("DELETE FROM technical_sheets WHERE product_id='p-br004'");
+      await q("UPDATE products SET current_stock=8,option_groups='[]'::jsonb,active=true WHERE id='p-br004'");
+      const customer=async key=>{
+        const email=`${tag}-${key}@example.invalid`,code='482619';
+        const account=(await q("INSERT INTO customer_accounts(email,email_normalized,display_name) VALUES($1,$1,$2) RETURNING id",[email,key])).rows[0];
+        await q("INSERT INTO customer_login_challenges(customer_account_id,code_hash,expires_at) VALUES($1,$2,now()+interval '10 minutes')",[account.id,createHash('sha256').update(code).digest('hex')]);
+        const result=await app.inject({method:'POST',url:'/api/v1/customer/auth/verify',payload:{email,code}});
+        assert.equal(result.statusCode,200);
+        return result.headers['set-cookie'].split(';')[0];
+      };
+      const aCookie=await customer('cliente-a'),bCookie=await customer('cliente-b');
+      const by=async(method,url,payload,identity,expected)=>{
+        const r=await app.inject({method,url:`/api/v1${url}`,payload,headers:identity?{cookie:identity}:{},remoteAddress:`127.6.1.${++requests%200+1}`});
+        if(expected!=null)assert.equal(r.statusCode,expected,`${method} ${url}: ${r.body}`);
+        return r;
+      };
+      const card=async identity=>(await by('GET','/customer/stamps',undefined,identity,200)).json().data;
+      const payload=(quantity=1,extra={})=>({...publicOrder('Dinheiro'),customer:{name:'Teste de fidelidade',phone:'21999987777'},items:[{productId:item,quantity,expectedUnitPrice:30}],...extra});
+      const complete=async id=>{for(const status of ['Em Produção','Pronto','Entregue'])await call('PATCH',`/orders/${id}/status`,{status})};
+      const guest=(await by('POST','/public/orders',payload(2),null,201)).json().data;
+      assert.equal(guest.stampEligible,true);
+      assert.match(guest.stampClaimToken,/^[a-f0-9]{64}$/);
+      assert.notEqual(guest.stampClaimToken,guest.trackingToken);
+      await by('POST','/customer/stamps/claim',{token:guest.stampClaimToken},null,401);
+      await by('POST','/customer/stamps/claim',{token:guest.trackingToken},aCookie,404);
+      for(let i=0;i<2;i++)await by('POST','/customer/stamps/claim',{token:guest.stampClaimToken},aCookie,200);
+      await by('POST','/customer/stamps/claim',{token:guest.stampClaimToken},bCookie,404);
+      assert.deepEqual(await card(aCookie),{balance:0,pending:1,target:10,available:0});
+      assert.deepEqual(await card(bCookie),{balance:0,pending:0,target:10,available:0});
+      await complete(guest.id);
+      assert.equal((await card(aCookie)).balance,1);
+      assert.equal((await by('GET','/customer/orders',undefined,aCookie,200)).json().data[0].id,guest.id);
+      assert.equal((await by('POST','/public/orders',payload(1,{useStampGift:true}),aCookie,409)).json().error,'stamp_gift_unavailable');
+      for(let i=0;i<9;i++){
+        const order=(await by('POST','/public/orders',payload(),aCookie,201)).json().data;
+        assert.equal(order.stampEligible,true);assert.equal(order.stampClaimToken,undefined);
+        await complete(order.id);
+      }
+      assert.deepEqual(await card(aCookie),{balance:10,pending:0,target:10,available:1});
+      const mix=(await by('POST','/public/orders',payload(1,{useStampGift:true,reorderRewardToken:'a'.repeat(32)}),aCookie,409)).json();
+      assert.equal(mix.error,'stamp_gift_not_combinable');
+      const demo=(await call('POST','/storefront-preview/orders',payload(1,{useStampGift:true}))).data;
+      assert.equal(demo.stampGiftApplied,true);assert.equal(demo.total,30);assert.equal(demo.id,undefined);assert.equal(demo.stampClaimToken,undefined);
+      assert.equal((await card(aCookie)).balance,10);
+      const racing=await Promise.all([1,2].map(()=>by('POST','/public/orders',payload(1,{useStampGift:true}),aCookie)));
+      assert.deepEqual(racing.map(x=>x.statusCode).sort(),[201,409]);
+      const won=racing.find(x=>x.statusCode===201).json().data;
+      assert.equal(won.stampGiftApplied,true);assert.equal(won.total,30);
+      const gift=(await q("SELECT quantity,subtotal FROM order_items WHERE order_id=$1 AND product_id='p-br004'",[won.id])).rows;
+      assert.deepEqual(gift,[{quantity:'1.000',subtotal:'0.00'}]);
+      assert.equal((await q("SELECT 1 FROM order_stock_reservations WHERE order_id=$1 AND product_id='p-br004' AND status='reserved'",[won.id])).rowCount,1);
+      assert.equal((await card(aCookie)).balance,0);
+      const shortcuts=(await by('GET','/customer/reorder-shortcuts',undefined,aCookie,200)).json().data;
+      assert.equal(shortcuts.find(row=>row.id===won.id).items.some(row=>row.product_id==='p-br004'),false);
+      await call('PATCH',`/orders/${won.id}/status`,{status:'Cancelado'});
+      assert.equal((await card(aCookie)).balance,10);
+    });
     await t.test('agenda semanal válida é canônica e dados inválidos não são salvos',async()=>{
       await call('PUT','/settings',{horario:{segunda:'Fechado',terca:'15h – 23h',quarta:'15h – 23h',quinta:'15h – 23h',sexta:'18h – 02h',sabado:'15h – 23h',domingo:'15h – 23h'}});
       const settings=(await call('GET','/settings')).data;

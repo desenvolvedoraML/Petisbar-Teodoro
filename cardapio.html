@@ -21,7 +21,7 @@
   <main class="store-main">
     <section id="fulfillment-mode-banner" class="fulfillment-mode-banner hidden" aria-label="Modalidade do pedido"><span>Seu pedido: <strong data-mode-current></strong></span><div><button type="button" data-fulfillment-mode="retirada" aria-pressed="false">Retirada</button><button type="button" data-fulfillment-mode="entrega" aria-pressed="false">Entrega</button></div></section>
     <aside id="private-preview" class="store-panel hidden"><strong>Cardápio privado de teste</strong><span>Preços, produtos e combos vêm do cardápio oficial. Checkout simulado, sem pedidos nem cobranças. Use dados fictícios.</span><span><a href="./pages/produtos.html">Editar preços reais no ERP</a> · <a href="./pages/marketing.html">Editar combos reais no ERP</a></span></aside>
-    <section id="order-confirmation" class="store-panel hidden" role="status" aria-live="polite"><strong id="order-confirmation-number"></strong><span>Seu pedido foi registrado.</span><div id="pix-payment" class="hidden"><strong>Pagamento Pix</strong><p id="pix-payment-help">Escaneie o QR Code ou copie o código Pix.</p><img id="pix-qr" alt="QR Code Pix" class="hidden"><input id="pix-copy" readonly aria-label="Pix copia e cola"><button id="pix-copy-button" type="button">Copiar código Pix</button><a id="pix-ticket" target="_blank" rel="noopener noreferrer" class="hidden">Abrir pagamento</a><button id="pix-retry" type="button" class="hidden">Tentar gerar Pix novamente</button></div><a href="./pages/pedido.html">Acompanhar pedido</a></section>
+    <section id="order-confirmation" class="store-panel hidden" role="status" aria-live="polite"><strong id="order-confirmation-number"></strong><span>Seu pedido foi registrado.</span><div id="pix-payment" class="hidden"><strong>Pagamento Pix</strong><p id="pix-payment-help">Escaneie o QR Code ou copie o código Pix.</p><img id="pix-qr" alt="QR Code Pix" class="hidden"><input id="pix-copy" readonly aria-label="Pix copia e cola"><button id="pix-copy-button" type="button">Copiar código Pix</button><a id="pix-ticket" target="_blank" rel="noopener noreferrer" class="hidden">Abrir pagamento</a><button id="pix-retry" type="button" class="hidden">Tentar gerar Pix novamente</button></div><a href="./pages/pedido.html">Acompanhar pedido</a><p id="stamp-invite" class="hidden"><a id="stamp-invite-link" href="./pages/minha-conta.html">Entre para guardar seu primeiro selo</a></p></section>
     <section id="reorder-shortcuts" class="reorder-shortcuts hidden" aria-label="Peça novamente"></section>
     <section class="store-highlights" aria-label="Informações da loja">
       <div><strong>Pedido mínimo</strong><span id="minimum-order">R$ 20,00</span></div>
@@ -75,6 +75,7 @@
         <label id="adult-field" class="adult-check hidden"><input type="checkbox" name="adultConfirmed"> Confirmo que tenho 18 anos ou mais.</label>
         <input name="website" class="honey" tabindex="-1" autocomplete="off">
         <section id="reorder-reward-row" class="coupon-status hidden" aria-live="polite"><strong>Batidinha de Açaí de 300 ml</strong><p id="reorder-reward-message"></p><button id="remove-reorder-reward" type="button">Remover benefício</button></section>
+        <label id="stamp-gift-row" class="coupon-status hidden"><input id="use-stamp-gift" name="useStampGift" type="checkbox"> Usar 10 selos: Batata de Strogonoff de Frango de cortesia</label>
         <div class="cart-totals"><div><span>Subtotal</span><strong id="checkout-subtotal">R$ 0,00</strong></div><div id="delivery-row" class="hidden"><span>Entrega</span><strong id="checkout-delivery">A confirmar</strong></div><div id="discount-row" class="hidden"><span>Desconto</span><strong id="checkout-discount">- R$ 0,00</strong></div><div class="grand-total"><span>Total</span><strong id="checkout-total">R$ 0,00</strong></div></div>
         <button id="checkout-button" class="checkout-button" type="submit" disabled>Confirmar pedido</button>
         <p id="checkout-help" class="checkout-help">Consultando disponibilidade e preços no ERP…</p>
@@ -96,7 +97,7 @@
     </section>
   </div>
   <div id="toast" class="store-toast" role="status" aria-live="polite"></div>
-  <script src="./js/cardapio.js?v=20261207-recompra-1"></script>
+  <script src="./js/cardapio.js?v=20261207-cartao-1"></script>
 </body>
 </html>
 
