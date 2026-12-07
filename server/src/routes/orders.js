@@ -1,4 +1,4 @@
-import {issueReorderReward} from '../services/reorder-rewards.js';
+import {issueReorderReward,reviewStoryReward,STORY_REFERENCE_PATTERN} from '../services/reorder-rewards.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ORDER_STATUSES } from '../domain/orders.js';
@@ -205,6 +205,31 @@ export default async function orderRoutes(app) {
     } finally {
       client.release();
     }
+  });
+
+  const storyReviewAccess={preHandler:requirePermission('orders.write'),config:{rateLimit:{max:20,timeWindow:'1 minute'}}};
+  app.post('/orders/story-rewards/review',storyReviewAccess,async(request,reply)=>{
+    reply.header('Cache-Control','no-store');
+    const body=z.object({reference:z.string().trim().regex(STORY_REFERENCE_PATTERN),approve:z.boolean().default(false)}).safeParse(request.body);
+    if(!body.success)return reply.code(400).send({error:'validation_error'});
+    const {reference,approve}=body.data;
+    const client=await app.db.connect();
+    try{
+      await client.query('BEGIN');
+      const data=await reviewStoryReward(client,reference,{approve});
+      await client.query('COMMIT');
+      if(!data)return reply.code(404).send({error:'story_reference_not_found'});
+      return {data};
+    }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  });
+  // Explicit activation separates deployment from launch. The date cutover
+  // is an insert-once operation and applies only to signed-in new orders.
+  app.post('/orders/story-rewards/enable',{preHandler:requirePermission('settings.manage')},async(request,reply)=>{
+    reply.header('Cache-Control','no-store');
+    if(request.body?.confirm!==true)return reply.code(400).send({error:'explicit_confirmation_required'});
+    await app.db.query("INSERT INTO app_settings(key,value) VALUES('storefront.reorderStoryStartsAt',to_jsonb(now())) ON CONFLICT(key) DO NOTHING");
+    const r=await app.db.query("SELECT value FROM app_settings WHERE key='storefront.reorderStoryStartsAt'");
+    return {data:{startsAt:r.rows[0]?.value}};
   });
 
   app.get('/orders', { preHandler: requirePermission('orders.read') }, async (request, reply) => {

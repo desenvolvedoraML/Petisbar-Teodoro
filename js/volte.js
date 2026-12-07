@@ -33,6 +33,7 @@
       const response=await fetch('/api/v1/public/reorder-reward/validate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token}),cache:'no-store',signal:AbortSignal.timeout(8000)});
       if(!response.ok)throw new Error();
       const {data}=await response.json();
+      if(data.story){location.replace('./raspadinha-story.html#'+token);return;}
       const messages={pending:'Seu benefício fica disponível assim que o pedido anterior for concluído.',expired:'O prazo deste benefício terminou.',used:'Este benefício já foi usado.',invalid:'Este QR não é válido.'};
       if(data.state==='ready'){
         const date=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short'}).format(new Date(data.expiresAt));
