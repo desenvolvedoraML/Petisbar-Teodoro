@@ -128,6 +128,10 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       const original=(await call('GET','/public/storefront',undefined,false)).data;
       assert.equal(original.isOpen,false);
       assert.equal(original.allowOrdersWithoutStockForTesting,false);
+      assert.equal(original.whatsappOrderSummary,false);
+      await call('PUT','/settings',{'storefront.whatsappOrderSummary':true,'storefront.whatsapp':'5521990000000'});
+      assert.equal((await call('GET','/public/storefront',undefined,false)).data.whatsappOrderSummary,true);
+      assert.equal((await call('GET','/storefront-preview/storefront')).data.whatsappOrderSummary,false);
       const payload={...publicOrder('Pix'),items:[{productId:id,quantity:1,expectedUnitPrice:26}]};
       await call('POST','/storefront-preview/orders',payload,false,401);
       await call('POST','/public/orders',payload,false,409);
@@ -139,6 +143,7 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       assert.equal(preview.data.simulated,true);
       assert.equal(preview.data.total,26);
       assert.equal(preview.data.trackingToken,undefined);
+      assert.equal(preview.data.whatsappItems,undefined);
       await call('POST','/products',{...item,precoVenda:33},true,201);
       await call('POST','/storefront-preview/orders',payload,true,409);
       const current=(await call('GET','/public/catalog',undefined,false)).data.find(p=>p.id===id);
@@ -159,6 +164,10 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
     await t.test('pedido público, repetição concorrente, produção, retirada e estorno',async()=>{
       const payload={...publicOrder(),notes:'[TESTE SEM ESTOQUE] texto do cliente'};const orders=await Promise.all([call('POST','/public/orders',payload,false,201),call('POST','/public/orders',payload,false,201)]);assert.equal(orders[0].data.id,orders[1].data.id);order=orders[0].data;
        assert.equal(order.status,'Novo');
+       assert.equal(order.fulfillmentType,'retirada');
+       assert.deepEqual(order.whatsappItems,[{name:tag,quantity:1,choices:[]}]);
+       assert.deepEqual(orders[1].data.whatsappItems,order.whatsappItems);
+       assert.equal(order.customer,undefined);
        const accepted=await call('PATCH',`/orders/${order.id}/status`,{status:'Em Produção'});
        assert.equal(accepted.data.status,'Em Produção');
        assert.equal(Number((await q("SELECT count(*) FROM order_print_jobs WHERE order_id=$1",[order.id])).rows[0].count),1);

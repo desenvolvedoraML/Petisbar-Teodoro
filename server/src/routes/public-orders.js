@@ -96,7 +96,7 @@ export default async function publicOrderRoutes(app) {
   });
   const storefrontHandler=privatePreview=>async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
-    const keys = ['horario','storefront.minimumOrder', 'storefront.deliveryTime', 'storefront.isOpen', 'storefront.hours', 'storefront.paymentMethods', 'storefront.promotions', 'storefront.whatsapp', 'storefront.allowOrdersWithoutStockForTesting', 'storefront.deliveryZones', 'storefront.highDemand'];
+    const keys = ['horario','storefront.minimumOrder', 'storefront.deliveryTime', 'storefront.isOpen', 'storefront.hours', 'storefront.paymentMethods', 'storefront.promotions', 'storefront.whatsapp', 'storefront.whatsappOrderSummary', 'storefront.allowOrdersWithoutStockForTesting', 'storefront.deliveryZones', 'storefront.highDemand'];
     const { rows } = await app.db.query('SELECT key,value FROM app_settings WHERE key = ANY($1::text[])', [keys]);
     const values = Object.fromEntries(rows.map(row => [row.key, row.value]));
     const manuallyEnabled = values['storefront.isOpen'] === undefined ? defaultStorefront.isOpen : Boolean(values['storefront.isOpen']);
@@ -112,6 +112,8 @@ export default async function publicOrderRoutes(app) {
       paymentMethods: Array.isArray(values['storefront.paymentMethods']) ? values['storefront.paymentMethods'] : defaultStorefront.paymentMethods,
       promotions: Array.isArray(values['storefront.promotions']) ? values['storefront.promotions'] : defaultStorefront.promotions,
       whatsapp: String(values['storefront.whatsapp'] ?? defaultStorefront.whatsapp),
+      whatsappOrderSummary: !privatePreview && values['storefront.whatsappOrderSummary'] === true
+        && /^55[1-9]\d{9,10}$/.test(String(values['storefront.whatsapp'] ?? '')),
       allowOrdersWithoutStockForTesting: privatePreview || values['storefront.allowOrdersWithoutStockForTesting'] === true,
       highDemand: values['storefront.highDemand'] === true,
       deliveryZones: { defaultFee: null, zones: (values['storefront.deliveryZones']?.zones || []).map(zone=>({prefixo:zone.prefixo,nome:zone.nome})) },
@@ -260,7 +262,14 @@ export default async function publicOrderRoutes(app) {
       const trackingToken=randomBytes(32).toString('hex');
       await client.query(`INSERT INTO order_tracking_tokens (order_id,token_hash,expires_at) VALUES ($1,$2,now()+interval '30 days')`,[id,hashToken(trackingToken)]);
       if(idempotencyKey)await client.query(`INSERT INTO order_idempotency_keys (idempotency_key_hash,request_hash,order_id,customer_account_id,expires_at) VALUES ($1,$2,$3,$4,now()+interval '30 days')`,[hashToken(idempotencyKey),requestHash,id,request.customer?.id||null]);
-      const response={data:{id,orderNumber,status:initialStatus,paymentMethod:input.paymentMethod,subtotal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,discount:p.discount})),trackingToken}};
+      // Use the accepted order lines (including combos), not prices or names from the browser.
+      // Exclude customer contact, delivery address, free-text notes and internal stock data.
+      const whatsappItems=priced.items.map(({name,quantity,options})=>({name,quantity,choices:
+        Object.entries(options||{}).flatMap(([key,value])=>key.startsWith('_')||key==='note'?[]
+          :key==='flavoredIce'&&value===true?['Gelo saborizado']
+          :[value].flat().filter(label=>typeof label==='string'&&label.trim())),
+      }));
+      const response={data:{id,orderNumber,status:initialStatus,paymentMethod:input.paymentMethod,fulfillmentType:input.fulfillmentType,whatsappItems,subtotal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,discount:p.discount})),trackingToken}};
       await client.query('UPDATE public_order_idempotency SET order_id=$2,response=$3 WHERE idempotency_key=$1',[input.idempotencyKey,id,response]);
       let customerEmail = null;
       if (request.customer?.id) {

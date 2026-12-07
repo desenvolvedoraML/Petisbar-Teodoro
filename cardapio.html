@@ -7,7 +7,7 @@
   <meta name="description" content="Cardápio digital do Petisbar Teodoro. Faça seu pedido para retirada ou entrega.">
   <title>Peça online — Petisbar Teodoro</title>
   <link rel="stylesheet" href="./css/variables.css">
-  <link rel="stylesheet" href="./css/cardapio.css?v=20261125-1">
+  <link rel="stylesheet" href="./css/cardapio.css?v=20261207-whatsapp-1">
 </head>
 <body>
   <section id="fulfillment-mode-gate" class="fulfillment-mode-gate hidden" role="dialog" aria-modal="true" aria-labelledby="fulfillment-gate-title">
@@ -21,7 +21,7 @@
   <main class="store-main">
     <section id="fulfillment-mode-banner" class="fulfillment-mode-banner hidden" aria-label="Modalidade do pedido"><span>Seu pedido: <strong data-mode-current></strong></span><div><button type="button" data-fulfillment-mode="retirada" aria-pressed="false">Retirada</button><button type="button" data-fulfillment-mode="entrega" aria-pressed="false">Entrega</button></div></section>
     <aside id="private-preview" class="store-panel hidden"><strong>Cardápio privado de teste</strong><span>Preços, produtos e combos vêm do cardápio oficial. Checkout simulado, sem pedidos nem cobranças. Use dados fictícios.</span><span><a href="./pages/produtos.html">Editar preços reais no ERP</a> · <a href="./pages/marketing.html">Editar combos reais no ERP</a></span></aside>
-    <section id="order-confirmation" class="store-panel hidden" role="status" aria-live="polite"><strong id="order-confirmation-number"></strong><span>Seu pedido foi registrado.</span><div id="pix-payment" class="hidden"><strong>Pagamento Pix</strong><p id="pix-payment-help">Escaneie o QR Code ou copie o código Pix.</p><img id="pix-qr" alt="QR Code Pix" class="hidden"><input id="pix-copy" readonly aria-label="Pix copia e cola"><button id="pix-copy-button" type="button">Copiar código Pix</button><a id="pix-ticket" target="_blank" rel="noopener noreferrer" class="hidden">Abrir pagamento</a><button id="pix-retry" type="button" class="hidden">Tentar gerar Pix novamente</button></div><a href="./pages/pedido.html">Acompanhar pedido</a></section>
+    <section id="order-confirmation" class="store-panel hidden" role="status" aria-live="polite"><strong id="order-confirmation-number"></strong><span>Seu pedido foi registrado.</span><div id="pix-payment" class="hidden"><strong>Pagamento Pix</strong><p id="pix-payment-help">Escaneie o QR Code ou copie o código Pix.</p><img id="pix-qr" alt="QR Code Pix" class="hidden"><input id="pix-copy" readonly aria-label="Pix copia e cola"><button id="pix-copy-button" type="button">Copiar código Pix</button><a id="pix-ticket" target="_blank" rel="noopener noreferrer" class="hidden">Abrir pagamento</a><button id="pix-retry" type="button" class="hidden">Tentar gerar Pix novamente</button></div><a href="./pages/pedido.html">Acompanhar pedido</a><div id="order-whatsapp-row" class="hidden order-whatsapp-row"><a id="order-whatsapp" target="_blank" rel="noopener noreferrer">Enviar resumo pelo WhatsApp</a><p>Opcional. Seu pedido já foi registrado. No WhatsApp, toque em Enviar para iniciar a conversa com a loja.</p></div></section>
     <section id="reorder-shortcuts" class="reorder-shortcuts hidden" aria-label="Peça novamente"></section>
     <section class="store-highlights" aria-label="Informações da loja">
       <div><strong>Pedido mínimo</strong><span id="minimum-order">R$ 20,00</span></div>
@@ -95,7 +95,7 @@
     </section>
   </div>
   <div id="toast" class="store-toast" role="status" aria-live="polite"></div>
-  <script src="./js/cardapio.js?v=20261206-preview-1"></script>
+  <script src="./js/cardapio.js?v=20261207-whatsapp-1"></script>
 </body>
 </html>
 
