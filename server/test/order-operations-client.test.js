@@ -191,20 +191,26 @@ function thermal58Context({ supportsShare = true } = {}) {
   return { context, nodes, dialog, draws, canvas, handlers, shares, revoked };
 }
 
-test('iPhone acceptance opens the 384-dot PNG, keeps sensitive fields out, and only shares on request', async () => {
+test('iPhone acceptance renders fulfillment details in the 384-dot PNG and shares only on request', async () => {
   const ui = thermal58Context();
   const printer = loadModule('js/order-print.js', 'OrderPrinter', ui.context);
   assert.equal(printer.prepareAcceptance(), null);
   assert.equal(printer.showAccepted({
     orderNumber: 521, fulfillmentType: 'entrega', clientName: 'Cliente NOME', customerPhone: '21999990000',
-    deliveryAddress: { street: 'Rua Privada' }, paymentMethod: 'Pix',
+    deliveryAddress: { street: 'Rua Exemplo', number: '24', complement: 'Ap 9', district: 'Icaraí',
+      city: 'Niterói', postalCode: '24230-061', reference: 'Portão azul' }, paymentMethod: 'Pix', total: 54.80,
     items: [{ quantity: 2, name: 'Batata recheada ' + 'm'.repeat(67), options: { note: 'Sem cebola', _stockEffects: 'interno' } }],
   }), true);
   assert.equal(ui.dialog.open, true);
   assert.equal(ui.canvas.width, 384);
   const text = ui.draws.filter(entry => entry.value);
   assert.match(text.map(entry => entry.value).join(' '), /Pedido #521.*2× Batata.*Sem cebola/);
-  assert.doesNotMatch(text.map(entry => entry.value).join(' '), /Cliente NOME|21999990000|Rua Privada|interno/);
+  const content = text.map(entry => entry.value).join(' ');
+  for (const field of ['Cliente: Cliente NOME', 'Telefone: 21999990000', 'Endereço: Rua Exemplo, 24, Ap 9',
+    'Icaraí · Niterói', 'CEP: 24230-061', 'Referência: Portão azul', 'Pagamento: Pix', 'Total: R$ 54,80']) {
+    assert.ok(content.includes(field), content);
+  }
+  assert.doesNotMatch(content, /interno/);
   assert.ok(text.every(({ x, value }) => x + Array.from(value).length * 12 <= 384));
   assert.ok(ui.draws.some(rect => rect.height === 54 && rect.width === 3));
   assert.equal(ui.nodes['[data-ticket-download]'].download, 'petisbar-comanda-521-58mm.png');
@@ -218,7 +224,7 @@ test('iPhone acceptance opens the 384-dot PNG, keeps sensitive fields out, and o
   assert.equal(ui.dialog.removed, true);
 });
 
-test('the production sample uses no order API, has no barcode and allows PNG fallback', () => {
+test('the production sample uses no order API and has a non-operational barcode', () => {
   const ui = thermal58Context({ supportsShare: false });
   const root = { innerHTML: '' };
   const getSample = { addEventListener: (_, fn) => { ui.handlers.sample = fn; } };
@@ -233,10 +239,25 @@ test('the production sample uses no order API, has no barcode and allows PNG fal
   const content = ui.draws.map(entry => entry.value || '').join(' ');
   assert.match(content, /TESTE — SEM VALIDADE/);
   assert.doesNotMatch(content, /Pedido #/);
-  assert.equal(ui.draws.some(rect => rect.height === 54 && rect.width === 3), false);
+  assert.match(content, /Cliente Exemplo.*Rua de Teste.*Total: R\$ 64,90.*0000000000000/);
+  const sampleEan = ui.draws.find(entry => /^\d{13}$/.test(entry.value || '')).value;
+  assert.equal(orderNumberFromBarcode(sampleEan), null);
+  assert.equal(ui.draws.some(rect => rect.height === 54 && rect.width === 3), true);
   assert.equal(ui.nodes['[data-ticket-share]'].hidden, true);
   assert.equal(ui.nodes['[data-ticket-download]'].hidden, false);
   assert.equal(ui.nodes['[data-ticket-download]'].download, 'petisbar-comanda-teste-58mm.png');
+});
+
+test('pickup ticket keeps the contact and total without printing a stale delivery address', () => {
+  const ui = thermal58Context();
+  const printer = loadModule('js/order-print.js', 'OrderPrinter', ui.context);
+  assert.equal(printer.show58({
+    orderNumber: 51, fulfillmentType: 'retirada', clientName: 'Cliente Exemplo',
+    deliveryAddress: { street: 'Rua Exemplo' }, paymentMethod: 'Dinheiro', total: 0,
+  }), true);
+  const content = ui.draws.map(entry => entry.value || '').join(' ');
+  assert.match(content, /Retirada no balcão.*Cliente Exemplo.*Total: R\$ 0,00/);
+  assert.doesNotMatch(content, /Rua Exemplo/);
 });
 
 test('the order card can reopen an accepted 58-mm receipt without updating order status', async () => {

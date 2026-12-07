@@ -49,6 +49,9 @@ const OrderPrinter = {
   sample() {
     return this.show58({
       orderNumber: 123, isSample: true, fulfillmentType: 'entrega', paymentMethod: 'Pix',
+      clientName: 'Cliente Exemplo', customerPhone: '(21) 00000-0000', total: 64.90,
+      deliveryAddress: { street: 'Rua de Teste', number: '123', complement: 'Apto 2',
+        district: 'Bairro Exemplo', city: 'Niterói', postalCode: '00000-000', reference: 'Portão azul' },
       items: [{ quantity: 2, name: 'Batata recheada de frango com requeijão', options: { size: 'Grande', complement: ['Queijo extra'], note: 'Sem cebola' } },
         { quantity: 1, name: 'Refrigerante', options: { flavor: 'Guaraná' } }],
       notes: 'Embalar as bebidas separadas.',
@@ -132,19 +135,35 @@ const OrderPrinter = {
       y += 5;
     }
     if (ticket.notes) text(`Obs.: ${ticket.notes}`, 20);
-    if (ticket.paymentMethod) text(`Pagamento: ${ticket.paymentMethod}`, 20);
-    // The file may be opened in an external print app; omit direct customer
-    // identifiers and address. Operators can consult them in the ERP by #.
-    if (!ticket.isSample) {
-      rule();
-      const pattern = this._barcodePattern(ticket.orderNumber);
-      const barWidth = 3, start = Math.floor((width - pattern.length * barWidth) / 2), top = y;
-      draw.push(() => [...pattern].forEach((bit, i) => {
-        if (bit === '1') ctx.fillRect(start + i * barWidth, top, barWidth, 54);
-      }));
-      y += 58;
-      text(this._ean13(ticket.orderNumber), 18, false, true);
+    rule();
+    if (ticket.clientName) text(`Cliente: ${ticket.clientName}`, 22, true);
+    if (ticket.customerPhone) text(`Telefone: ${ticket.customerPhone}`, 20);
+    if (ticket.fulfillmentType === 'entrega') {
+      const address = ticket.deliveryAddress || {};
+      const line1 = [address.street, address.number, address.complement].filter(Boolean).join(', ');
+      const line2 = [address.district, address.city].filter(Boolean).join(' · ');
+      if (line1) text(`Endereço: ${line1}`, 20);
+      if (line2) text(line2, 20);
+      if (address.postalCode) text(`CEP: ${address.postalCode}`, 20);
+      if (address.reference) text(`Referência: ${address.reference}`, 20);
     }
+    if (ticket.paymentMethod) text(`Pagamento: ${ticket.paymentMethod}`, 20);
+    if (ticket.total != null && ticket.total !== '' && Number.isFinite(Number(ticket.total))) {
+      const total = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(ticket.total));
+      text(`Total: ${total}`, 24, true);
+    }
+    rule();
+    // Order zero is rejected by dispatch, so the sample checks print quality
+    // without a barcode that could move a real order into routing.
+    const barcodeOrderNumber = ticket.isSample ? 0 : ticket.orderNumber;
+    const pattern = this._barcodePattern(barcodeOrderNumber);
+    const barWidth = 3, start = Math.floor((width - pattern.length * barWidth) / 2), top = y;
+    draw.push(() => [...pattern].forEach((bit, i) => {
+      if (bit === '1') ctx.fillRect(start + i * barWidth, top, barWidth, 54);
+    }));
+    y += 58;
+    text(this._ean13(barcodeOrderNumber), 18, false, true);
+    if (ticket.isSample) text('Código de teste, sem pedido', 17, false, true);
     canvas.width = width;
     canvas.height = y + 12;
     ctx.fillStyle = '#fff';
@@ -181,6 +200,7 @@ const OrderPrinter = {
       </style>
       <header><h2 id="petisbar-ticket-title"></h2><button type="button" data-ticket-close>Fechar</button></header>
       <p>Formato para bobina de 58 mm. No iPhone, compartilhe ou salve a imagem e abra no app compatível com a sua impressora Bluetooth.</p>
+      ${ticket.isSample ? '' : '<p>A comanda contém dados do cliente. Compartilhe somente com o app de impressão da loja.</p>'}
       <div data-ticket-canvas></div>
       <p data-ticket-status role="status">Preparando imagem…</p>
       <div class="petisbar-ticket-actions">
