@@ -154,7 +154,8 @@ const PedidosModule = {
     }).join(', ');
     const resumoCurt = resumo.length > 35 ? resumo.slice(0, 35) + '…' : resumo;
     const canCancel = !['Cancelado', 'Entregue', 'Concluído'].includes(p.status);
-    const nextLabel = this._serverMode && next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status) ? 'Aceitar e imprimir' : `→ ${next || ''}`;
+    const accepting = this._serverMode && next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status);
+    const nextLabel = accepting ? (OrderPrinter.prefersMobile() ? 'Aceitar e abrir comanda' : 'Aceitar e imprimir') : `→ ${next || ''}`;
 
     return `
       <tr data-id="${p.id}">
@@ -165,6 +166,7 @@ const PedidosModule = {
         <td><strong>${Utils.currency(p.total)}</strong><br><small style="color:var(--color-text-muted)">${Utils.escapeHtml(p.formaPagamento)}</small>${p.promocoesAplicadas?.length?`<small style="display:block;color:var(--color-gold)">${p.promocoesAplicadas.map(promo=>`${Utils.escapeHtml(promo.code)} −${Utils.currency(Number(promo.discount))}`).join('<br>')}</small>`:''}${p.cuponsAplicados?.length?`<small style="display:block;color:var(--color-gold)">${p.cuponsAplicados.map(coupon=>`${Utils.escapeHtml(coupon.code)} −${Utils.currency(Number(coupon.discount))}`).join('<br>')}</small>`:''}</td>
         <td><span class="status-pill status-pill--${slug}">${Utils.escapeHtml(p.status)}</span></td>
         <td class="row-actions">
+          ${this._serverMode && this._canWrite && OrderPrinter.canReopen(p.status) ? `<button type="button" class="btn btn-sm btn-ghost" data-action="comanda" data-id="${p.id}">Comanda</button>` : ''}
           ${this._canWrite && next ? `<button class="btn btn-sm btn-primary" data-action="avancar" data-id="${p.id}" title="${Utils.escapeHtml(nextLabel)}">${Utils.escapeHtml(nextLabel)}</button>` : ''}
           ${this._canWrite && canCancel ? `<button class="btn-icon btn-icon--danger" data-action="cancelar" data-id="${p.id}" title="Cancelar pedido">✕</button>` : ''}
         </td>
@@ -190,6 +192,9 @@ const PedidosModule = {
   },
 
   _bindTableActions() {
+    document.querySelectorAll('[data-action="comanda"]').forEach(btn => {
+      btn.addEventListener('click', () => OrderPrinter.reopen(btn.dataset.id));
+    });
     document.querySelectorAll('[data-action="avancar"]').forEach(btn => {
       btn.addEventListener('click', () => this._avancarStatus(btn.dataset.id));
     });
@@ -216,7 +221,7 @@ const PedidosModule = {
     const pedido = this._pedidos().find(p => p.id === pedidoId);
     if (!pedido) return;
     const novo = nextStatus(pedido.status,pedido);
-    if (novo) this._mudarStatus(pedidoId, novo, this._serverMode && novo === 'Em Produção' && typeof OrderPrinter !== 'undefined' ? OrderPrinter.prepare() : null);
+    if (novo) this._mudarStatus(pedidoId, novo, this._serverMode && novo === 'Em Produção' && typeof OrderPrinter !== 'undefined' ? OrderPrinter.prepareAcceptance() : null);
   },
 
   async _mudarStatus(pedidoId, novoStatus, printWindow = null) {
@@ -230,7 +235,7 @@ const PedidosModule = {
         const index = this._serverOrders.findIndex(order => order.id === pedidoId);
         if (index >= 0) this._serverOrders[index] = this._mapServerOrder(updated);
         if (updated.printTicket && typeof OrderPrinter !== 'undefined') {
-          OrderPrinter.print(updated.printTicket, printWindow);
+          OrderPrinter.showAccepted(updated.printTicket, printWindow);
         } else printWindow?.close?.();
         UI.toast(`Pedido #${pedido.numeroPedido} → ${novoStatus}`, 'success');
         this._render();
