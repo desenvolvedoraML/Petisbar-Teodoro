@@ -85,7 +85,7 @@ const Cardapio = {
     const hours=document.getElementById('opening-hours');if(hours)hours.textContent=data.hours||'Horários definidos no ERP';
     const status=document.getElementById('store-status');if(status){status.classList.toggle('open',Boolean(data.isOpen)||data.allowOrdersWithoutStockForTesting===true);status.classList.toggle('closed',!data.isOpen&&data.allowOrdersWithoutStockForTesting!==true);status.querySelector('strong').textContent=data.allowOrdersWithoutStockForTesting===true?'Modo de teste':data.isOpen?'Aberto agora':data.closedReason==='outside_hours'?'Fora do horário':'Fechado agora'}
     const promotion=(Array.isArray(data.promotions)&&data.promotions[0])||{};const promotionText=document.getElementById('promotion-text');if(promotionText)promotionText.textContent=promotion.description||'Confira as promoções disponíveis no cardápio.';
-    const whatsapp=document.querySelector('#store-panel-contato a');if(this.privatePreview)whatsapp?.classList.add('hidden');else if(whatsapp&&data.whatsapp)whatsapp.href=`https://wa.me/${String(data.whatsapp).replace(/\D/g,'')}`;
+    const whatsapp=document.querySelector('#store-panel-contato a');if(this.privatePreview)whatsapp?.classList.add('hidden');
     const deliveryInfo=document.getElementById('delivery-info');if(deliveryInfo)deliveryInfo.textContent='Entrega grátis nas regiões atendidas. Informe seu CEP no pedido para consultar a cobertura.';
     const select=document.querySelector('[name="payment"]');if(select){const selected=select.value;select.innerHTML=payments.map(method=>`<option>${this.escape(method)}</option>`).join('');if(payments.includes(selected))select.value=selected}
   },
