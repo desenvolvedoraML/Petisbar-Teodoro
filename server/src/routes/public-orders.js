@@ -1,3 +1,4 @@
+import {STAMP_GIFT,earnsStamp,registerStampOrder,stampCard} from '../services/loyalty-stamps.js';
 import {REORDER_MINIMUM,REORDER_GIFT,readReorderReward,redeemReorderReward,rewardPhoneDigest} from '../services/reorder-rewards.js';
 import { readFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -25,6 +26,7 @@ const orderSchema = z.object({
   paymentMethod: z.enum(['Pix', 'Dinheiro', 'Cartão na entrega']), notes: z.string().trim().max(500).default(''),
   couponCode: z.string().trim().max(40).default(''), adultConfirmed: z.boolean().default(false), website: z.string().max(0).optional(),
   expectedTestMode: z.boolean().optional(),
+  useStampGift: z.literal(true).optional(),
   reorderRewardToken: z.string().regex(/^(?:[0-9a-f]{32}|demo)$/).optional(),
   idempotencyKey:z.string().uuid(), useLoyalty:z.boolean().default(false), items: z.array(itemSchema).max(30).default([]), combos:z.array(comboSchema).max(10).default([]),
 }).refine(data=>data.items.length+data.combos.flatMap(c=>c.selections.flatMap(g=>g.items)).length>0);
@@ -205,7 +207,9 @@ export default async function publicOrderRoutes(app) {
       const storefrontValues=Object.fromEntries(storefrontResult.rows.map(row=>[row.key,row.value]));
       let reward=null;
       const rewardRequested=Boolean(input.reorderRewardToken);
+      const stampRequested=input.useStampGift===true;
       const rewardError=async(error,code=409)=>{await client.query('ROLLBACK');return reply.code(code).send({error});};
+      if(stampRequested&&rewardRequested)return rewardError('stamp_gift_not_combinable');
       if(rewardRequested){
         if(input.tableNumber||input.combos.length||input.couponCode||input.useLoyalty)return rewardError('reorder_reward_not_combinable');
         if(testStockMode){
@@ -216,17 +220,28 @@ export default async function publicOrderRoutes(app) {
           if(reward.phoneDigest!==rewardPhoneDigest(phone))return rewardError('reorder_reward_phone');
         }
       }
-      const priced=await calculatePromotions(client,rewardRequested?[...input.items,REORDER_GIFT]:input.items,input.combos,{lock:!privatePreview,fulfillmentType:input.fulfillmentType});
+      if(stampRequested){
+        if(input.tableNumber||input.combos.length||input.couponCode||input.useLoyalty)return rewardError('stamp_gift_not_combinable');
+        if(!privatePreview){
+          if(testStockMode||!request.customer?.id)return rewardError('stamp_gift_login_required');
+          // The balance and reservation are serialized for each account.
+          await client.query('SELECT id FROM customer_accounts WHERE id=$1 FOR UPDATE',[request.customer.id]);
+          if(!(await stampCard(client,request.customer.id)).available)return rewardError('stamp_gift_unavailable');
+        }
+      }
+      const giftSpec=rewardRequested?REORDER_GIFT:stampRequested?STAMP_GIFT:null;
+      const priced=await calculatePromotions(client,giftSpec?[...input.items,giftSpec]:input.items,input.combos,{lock:!privatePreview,fulfillmentType:input.fulfillmentType});
       if(priced.error){await client.query('ROLLBACK');return reply.code(409).send({error:priced.error,details:priced});}
       if(!pricesMatch(input.items,priced)){await client.query('ROLLBACK');return reply.code(409).send({error:'catalog_changed'});}
-      if(rewardRequested){
-        if(priced.promotions.length)return rewardError('reorder_reward_not_combinable');
+      if(giftSpec){
+        if(priced.promotions.length)return rewardError(rewardRequested?'reorder_reward_not_combinable':'stamp_gift_not_combinable');
         const item=priced.items.at(-1);
-        if(item?.productId!==REORDER_GIFT.productId)return rewardError('reorder_reward_invalid');
+        if(item?.productId!==giftSpec.productId)return rewardError(rewardRequested?'reorder_reward_invalid':'stamp_gift_unavailable');
         const paidSubtotal=roundMoney(priced.subtotal-item.subtotal);
-        if(paidSubtotal<REORDER_MINIMUM)return rewardError('reorder_reward_minimum',422);
+        if(rewardRequested&&paidSubtotal<REORDER_MINIMUM)return rewardError('reorder_reward_minimum',422);
+        if(stampRequested&&paidSubtotal<=0)return rewardError('stamp_gift_paid_order_required',422);
         priced.subtotal=paidSubtotal;
-        Object.assign(item,{name:item.name+' — Cortesia da próxima compra',unitPrice:0,subtotal:0});
+        Object.assign(item,{name:item.name+(rewardRequested?' — Cortesia da próxima compra':' — Cortesia do cartão fidelidade'),unitPrice:0,subtotal:0,options:{...item.options,_petisbarGift:rewardRequested?'batidinha':'selos'}});
       }
       const manuallyEnabled=storefrontValues['storefront.isOpen']===undefined?defaultStorefront.isOpen:Boolean(storefrontValues['storefront.isOpen']);
       const hours=String(storefrontValues['storefront.hours']??defaultStorefront.hours);
@@ -262,8 +277,9 @@ export default async function publicOrderRoutes(app) {
         deliveryFee=delivery.fee;
       }
       const total=roundMoney(Math.max(0,priced.subtotal+deliveryFee-discount));
+      const stampEligible=!input.tableNumber&&total>0&&earnsStamp(priced.items);
       if(testStockMode){
-        const response={data:{testMode:true,simulated:true,...(rewardRequested?{giftApplied:true}:{}),status:'Simulação concluída',paymentMethod:input.paymentMethod,subtotal:priced.subtotal,subtotalNormal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,name:p.name,discount:p.discount,items:p.items,comboGroups:p.comboGroups||[]})),rejectedPromotions:priced.rejectedPromotions}};
+        const response={data:{testMode:true,simulated:true,...(rewardRequested?{giftApplied:true}:{}),...(stampRequested?{stampGiftApplied:true}:{}),status:'Simulação concluída',paymentMethod:input.paymentMethod,subtotal:priced.subtotal,subtotalNormal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,name:p.name,discount:p.discount,items:p.items,comboGroups:p.comboGroups||[]})),rejectedPromotions:priced.rejectedPromotions}};
         await client.query('COMMIT');
         return reply.code(200).send(response);
       }
@@ -277,6 +293,8 @@ export default async function publicOrderRoutes(app) {
       const initialStatus=input.paymentMethod==='Pix'?'Aguardando Pagamento':'Novo';
       await client.query("INSERT INTO orders (id,order_number,source,client_name,customer_phone,status,subtotal,delivery_fee,discount,total,payment_method,notes,fulfillment_type,delivery_address,promotion_discount,coupon_discount,coupon_code,customer_account_id,table_number,client_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",[id,orderNumber,source,input.customer.name,input.customer.phone,initialStatus,priced.subtotal,deliveryFee,discount,total,input.paymentMethod,notes,input.fulfillmentType,input.address,priced.promotionDiscount,couponDiscount,coupon?.code||null,request.customer?.id||null,input.tableNumber||null,request.customer?.client_id||null]);
       if(reward&&!(await redeemReorderReward(client,reward,id)))return rewardError('reorder_reward_used');
+      if(stampRequested)await client.query('INSERT INTO loyalty_stamp_uses(redeemed_order_id) VALUES($1)',[id]);
+      const stampClaimToken=stampEligible?await registerStampOrder(client,id,request.customer?.id):null;
       const reservation=await reserveOrderStock(client,{orderId:id,items:priced.items});
       if(reservation.error){await client.query('ROLLBACK');return reply.code(409).send({error:reservation.error,details:reservation});}
       for(const application of priced.promotions){
@@ -293,7 +311,7 @@ export default async function publicOrderRoutes(app) {
       const trackingToken=randomBytes(32).toString('hex');
       await client.query(`INSERT INTO order_tracking_tokens (order_id,token_hash,expires_at) VALUES ($1,$2,now()+interval '30 days')`,[id,hashToken(trackingToken)]);
       if(idempotencyKey)await client.query(`INSERT INTO order_idempotency_keys (idempotency_key_hash,request_hash,order_id,customer_account_id,expires_at) VALUES ($1,$2,$3,$4,now()+interval '30 days')`,[hashToken(idempotencyKey),requestHash,id,request.customer?.id||null]);
-      const response={data:{id,orderNumber,...(rewardRequested?{giftApplied:true}:{}),status:initialStatus,paymentMethod:input.paymentMethod,subtotal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,discount:p.discount})),trackingToken}};
+      const response={data:{id,orderNumber,...(stampEligible?{stampEligible:true}:{}),...(stampClaimToken?{stampClaimToken}:{}),...(rewardRequested?{giftApplied:true}:{}),...(stampRequested?{stampGiftApplied:true}:{}),status:initialStatus,paymentMethod:input.paymentMethod,subtotal:priced.subtotal,deliveryFee,discount,promotionDiscount:priced.promotionDiscount,couponDiscount,loyaltyDiscount,total,couponCode:coupon?.code||null,promotions:priced.promotions.map(p=>({code:p.code,discount:p.discount})),trackingToken}};
       await client.query('UPDATE public_order_idempotency SET order_id=$2,response=$3 WHERE idempotency_key=$1',[input.idempotencyKey,id,response]);
       let customerEmail = null;
       if (request.customer?.id) {

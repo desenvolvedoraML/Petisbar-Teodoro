@@ -371,6 +371,20 @@ test('checkout obtains Pix only for the recorded order and displays safe payment
   assert.equal(tokens.get('petisbar.lastTrackingToken'),recorded[2]);
 });
 
+test('eligible guest checkout uses a private stamp claim link while simulated checkout hides it',async()=>{
+  const token='a42d'.repeat(16);
+  const data={...recordedResponse[1].data,paymentMethod:'Dinheiro',stampEligible:true,stampClaimToken:token};
+  const guest=checkoutReplies([[201,{data}]],'Dinheiro');
+  await guest.submit();
+  assert.equal(guest.element('stamp-invite').classList.contains('hidden'),false);
+  assert.equal(guest.element('stamp-invite-link').href,'./pages/minha-conta.html#selo='+token);
+  assert.match(guest.element('stamp-invite-link').textContent,/guardar seu selo/);
+  const preview=checkoutReplies([[200,{data:{simulated:true,stampEligible:true,stampClaimToken:token,total:60}}]],'Dinheiro');
+  await preview.submit();
+  assert.equal(preview.element('stamp-invite').classList.contains('hidden'),true);
+  assert.equal(preview.element('stamp-invite-link').href,undefined);
+});
+
 test('Pix failure preserves an accepted order and retry never submits a second order',async()=>{
   const {client,element,tokens,requests,submit}=checkoutReplies([recordedResponse,[503,{error:'temporarily_unavailable'}],[200,{data:{qrCode:'000201xyz'}}]]);
   await submit();
