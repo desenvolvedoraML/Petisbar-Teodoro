@@ -96,7 +96,7 @@ async function prepareArt(){
    if(ref!==reference)return;
    artFile=new File([blob],'petisbar-raspadinha.png',{type:'image/png'});
    artRef=ref;artUrl=URL.createObjectURL(blob);
-   $('art').src=artUrl;$('art').alt='Raspei. Ganhei! Story do Petisbar. Referência: '+ref+'.';
+   $('art').src=output.toDataURL('image/png');$('art').alt='Raspei. Ganhei! Story do Petisbar. Referência: '+ref+'.';
    $('download').href=$('openArt').href=artUrl;
    $('storyTools').hidden=false;$('sendArt').disabled=false;$('feedback').textContent='';
  }catch{

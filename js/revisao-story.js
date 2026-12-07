@@ -26,4 +26,28 @@
   input.oninput=()=>{reset();status.textContent=''};
   $('story-review').onsubmit=e=>{e.preventDefault();void load(false)};
   approve.onclick=()=>void load(true);
+  async function activation(){
+    try{
+      await API.requireSession();
+      if(!API.hasPermission('settings.manage'))return;
+      const current=await API.getServerSettings();
+      const panel=$('pilot-panel'),button=$('pilot-start'),check=$('pilot-confirm'),note=$('pilot-status');
+      panel.hidden=false;
+      const confirmStatus=startsAt=>{
+        note.textContent='Piloto ativo desde '+new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(new Date(startsAt))+'.';
+        button.hidden=true;check.parentElement.hidden=true;
+      };
+      if(current['storefront.reorderStoryStartsAt']){confirmStatus(current['storefront.reorderStoryStartsAt']);return}
+      check.onchange=()=>{button.disabled=!check.checked};
+      button.onclick=async()=>{
+        if(!check.checked)return;
+        button.disabled=true;
+        try{
+          const {data}=await API._request('/orders/story-rewards/enable',{method:'POST',body:JSON.stringify({confirm:true})});
+          confirmStatus(data.startsAt);
+        }catch{note.textContent='Não foi possível confirmar a ativação. Atualize a página para verificar.'}
+      };
+    }catch{}
+  }
+  void activation();
 })();
