@@ -92,6 +92,7 @@ const ProducaoModule = {
         <button class="btn btn-ghost" id="production-pause">${this._paused ? '▶ Retomar loja' : 'Ⅱ Pausar loja'}</button>
         <button class="btn btn-ghost" id="production-demand">♨ ${this._highDemand ? 'Remover alta demanda' : 'Informar alta demanda'}</button>
         <button class="btn btn-ghost" id="production-report">Abrir relatório diário</button>
+        <button type="button" class="btn btn-ghost" id="production-print-sample">Testar comanda 58 mm</button>
         ${this._serverMode ? '<span class="kanban-card__client" id="production-sync"></span>' : ''}
       </div>
       <div class="kanban-board" id="production-columns">${this._renderColumns()}</div>`;
@@ -235,7 +236,8 @@ const ProducaoModule = {
     const elapsed    = this._elapsed(p.dataCriacao);
     const fulfillment = p.fulfillmentType === 'entrega' ? 'Entrega' : p.fulfillmentType === 'retirada' ? 'Retirada' : '';
     const next       = nextStatus(p.status,p);
-    const nextLabel  = this._serverMode && next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status) ? 'Aceitar e imprimir' : `→ ${next || ''}`;
+    const accepting = this._serverMode && next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status);
+    const nextLabel = accepting ? (OrderPrinter.prefersMobile() ? 'Aceitar e abrir comanda' : 'Aceitar e imprimir') : `→ ${next || ''}`;
 
     return `
       <div class="kanban-card" data-id="${p.id}">
@@ -248,6 +250,8 @@ const ProducaoModule = {
         ${p.observacoes ? `<div class="kanban-card__obs">Obs. do pedido: ${Utils.escapeHtml(p.observacoes)}</div>` : ''}
         <div class="kanban-card__footer">
           <span class="kanban-card__total">${Utils.currency(p.total)}</span>
+          ${this._serverMode && this._canWrite && OrderPrinter.canReopen(p.status)
+            ? `<button type="button" class="btn btn-sm btn-ghost" data-action="comanda" data-id="${p.id}">Comanda</button>` : ''}
           ${this._canWrite && next
             ? `<button type="button" class="btn btn-sm btn-primary" data-action="avancar" data-id="${p.id}">${Utils.escapeHtml(nextLabel)}</button>`
             : ['Entregue', 'Concluído'].includes(p.status) ? '<span class="kanban-card__done">✓ Concluído</span>' : ''}
@@ -272,12 +276,16 @@ const ProducaoModule = {
   /* ── Ações ────────────────────────────────────────────────── */
 
   _bindCardActions() {
+    document.querySelectorAll('.kanban-card [data-action="comanda"]').forEach(btn => {
+      btn.addEventListener('click', () => OrderPrinter.reopen(btn.dataset.id));
+    });
     document.querySelectorAll('.kanban-card [data-action="avancar"]').forEach(btn => {
       btn.addEventListener('click', () => this._avancar(btn.dataset.id));
     });
   },
 
   _bindToolbar() {
+    document.getElementById('production-print-sample')?.addEventListener('click', () => OrderPrinter.sample());
     document.querySelectorAll('[data-production-view]').forEach(button => button.addEventListener('click', () => { this._view = button.dataset.productionView; this._render(); }));
     const search=document.getElementById('production-search');
     if(search) search.addEventListener('input',()=>{this._search=search.value;this._refreshKanban();});
@@ -303,7 +311,7 @@ const ProducaoModule = {
 
     const novo = nextStatus(pedido.status,pedido);
     if (!novo) return;
-    const printWindow = this._serverMode && novo === 'Em Produção' && typeof OrderPrinter !== 'undefined' ? OrderPrinter.prepare() : null;
+    const printWindow = this._serverMode && novo === 'Em Produção' && typeof OrderPrinter !== 'undefined' ? OrderPrinter.prepareAcceptance() : null;
 
     if (this._serverMode) {
       ++this._activeOrderWrites;
@@ -312,7 +320,7 @@ const ProducaoModule = {
         const updated = await API.updateServerOrderStatus(pedidoId, novo);
         const idx = this._orders.findIndex(order => order.id === pedidoId);
         if (idx >= 0) this._orders[idx] = this._mapServerOrder(updated);
-        if (updated.printTicket && typeof OrderPrinter !== 'undefined') OrderPrinter.print(updated.printTicket, printWindow);
+        if (updated.printTicket && typeof OrderPrinter !== 'undefined') OrderPrinter.showAccepted(updated.printTicket, printWindow);
         else printWindow?.close?.();
         UI.toast(`#${pedido.numeroPedido} → ${novo}`, 'success');
         this._render();

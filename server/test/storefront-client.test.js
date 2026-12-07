@@ -371,6 +371,42 @@ test('checkout obtains Pix only for the recorded order and displays safe payment
   assert.equal(tokens.get('petisbar.lastTrackingToken'),recorded[2]);
 });
 
+test('shows a prefilled WhatsApp link only after the order was recorded, without sending anything',async()=>{
+  const data={...recordedResponse[1].data,paymentMethod:'Cartão na entrega',fulfillmentType:'entrega',total:32.90,
+    whatsappItems:[{quantity:2,name:'Batata & queijo',choices:['Bacon','Muçarela']}],
+    customerPhone:'PRIVATE_PHONE',deliveryAddress:{street:'PRIVATE_ADDRESS'}};
+  const {client,element,requests,submit}=checkoutReplies([[201,{data}]],data.paymentMethod);
+  client.storefront={whatsapp:'5521990000000',whatsappOrderSummary:true};
+  assert.equal(element('order-whatsapp').href,undefined);
+  await submit();
+  const link=new URL(element('order-whatsapp').href);
+  assert.equal(link.origin,'https://wa.me');
+  assert.equal(link.pathname,'/5521990000000');
+  const message=link.searchParams.get('text');
+  for(const text of ['#123','Entrega','Cartão na entrega','32,90','2× Batata & queijo (Bacon, Muçarela)'])assert.ok(message.includes(text),message);
+  assert.doesNotMatch(message,/PRIVATE_|aaaaaaaaaa|abc123/);
+  assert.equal(element('order-whatsapp-row').classList.contains('hidden'),false);
+  assert.deepEqual(requests.map(([path])=>path),['/public/orders']);
+  // Never leave a former order's link visible after a simulation.
+  client.showWhatsAppOrderSummary({simulated:true});
+  assert.equal(element('order-whatsapp').href,undefined);
+  assert.equal(element('order-whatsapp-row').classList.contains('hidden'),true);
+});
+
+test('WhatsApp summary stays off without verified settings or in a private simulation',()=>{
+  const data={orderNumber:123,total:20,whatsappItems:[{quantity:1,name:'Batata'}]};
+  for(const [number,flag,privatePreview] of [
+    ['5521990000000',undefined,false],['not-a-phone',true,false],['5521990000000',true,true],
+  ]){
+    const {client,element}=loadClient();
+    client.privatePreview=privatePreview;
+    client.storefront={whatsapp:number,whatsappOrderSummary:flag};
+    client.showWhatsAppOrderSummary(data);
+    assert.equal(element('order-whatsapp').href,undefined);
+    assert.equal(element('order-whatsapp-row').classList.contains('hidden'),true);
+  }
+});
+
 test('Pix failure preserves an accepted order and retry never submits a second order',async()=>{
   const {client,element,tokens,requests,submit}=checkoutReplies([recordedResponse,[503,{error:'temporarily_unavailable'}],[200,{data:{qrCode:'000201xyz'}}]]);
   await submit();

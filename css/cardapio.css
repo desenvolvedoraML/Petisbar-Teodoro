@@ -75,3 +75,5 @@
 .track-pix input { min-width: 0; width: 100%; padding: 8px; }
 .track-pix a { display: inline-block; margin: 8px 0; }
 .track-pix :is(#track-pix-load, #track-pix-copy) { min-height: 44px; }
+
+.order-whatsapp-row{margin-top:12px}.order-whatsapp-row p{margin:8px 0 0;color:var(--color-text-secondary,#ddd);font-size:13px}.order-whatsapp-row a{display:inline-flex;align-items:center;min-height:44px}

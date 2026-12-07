@@ -384,6 +384,30 @@ const Cardapio = {
   payload(form){const data=new FormData(form),fulfillmentType=this.tableNumber?'retirada':(this.fulfillmentType||data.get('fulfillment'));return{customer:{name:data.get('name'),phone:data.get('phone')},fulfillmentType,tableNumber:this.tableNumber,address:{postalCode:data.get('postalCode')||'',city:data.get('city')||'',street:data.get('street')||'',number:data.get('number')||'',district:data.get('district')||'',complement:data.get('complement')||'',reference:data.get('reference')||''},paymentMethod:data.get('payment'),couponCode:this.coupon?.code||'',useLoyalty:this.loyaltyAvailable&&data.get('useLoyalty')==='on',notes:data.get('notes')||'',adultConfirmed:data.get('adultConfirmed')==='on',website:data.get('website')||'',items:this.cartPayloadItems(),combos:this.allPromotionsPayload()}},
   async idempotencyKeyFor(payload){const bytes=new TextEncoder().encode(JSON.stringify(payload)),digest=await crypto.subtle.digest('SHA-256',bytes),hash=[...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join(''),storageKey='petisbar-pending-order';let saved=null;try{saved=JSON.parse(sessionStorage.getItem(storageKey)||'null')}catch{}if(saved?.hash===hash&&saved.key)return saved.key;const key=crypto.randomUUID();sessionStorage.setItem(storageKey,JSON.stringify({hash,key}));return key},
   validate(payload){if(!this.apiActive||!this.storefront)return'Cardápio indisponível. Tente novamente em instantes.';if(!this.fulfillmentType)return'Escolha retirada ou entrega para continuar.';if(!this.storefront.isOpen&&this.storefront.allowOrdersWithoutStockForTesting!==true)return'A loja está fechada no momento.';if(!payload.items.length&&!payload.combos.length)return'Adicione pelo menos um produto ou combo.';if(!Number.isFinite(this.subtotal()))return'O preço de uma opção mudou. Remova o item e escolha novamente.';if(this.quoteBusy||!this.quote)return'Aguarde o ERP confirmar as promoções e os preços.';const modeLines=[...this.cartData().map(item=>({product:item.product,options:item.options})),...this.comboLines().filter(item=>item.product).map(item=>({product:item.product,options:item.options}))];if(modeLines.some(item=>!this.productAvailableForMode(item.product,item.options,payload.fulfillmentType)))return'O copão com whisky está disponível somente para retirada.';const productCounts=new Map();[...this.cartData().map(i=>({product:i.product,quantity:i.quantity})),...this.comboLines().filter(i=>i.product).map(i=>({product:i.product,quantity:i.quantity}))].forEach(i=>productCounts.set(i.product.id,(productCounts.get(i.product.id)||0)+i.quantity));if([...productCounts].some(([id,quantity])=>this.stockLimit(this.products.find(p=>p.id===id))<quantity))return'O estoque de um item mudou. Ajuste a quantidade.';if(this.subtotal()<Number(this.storefront.minimumOrder ?? 20))return`O pedido mínimo é de ${this.money(Number(this.storefront.minimumOrder ?? 20))}.`;if(payload.fulfillmentType==='entrega'&&(!payload.address.postalCode||!payload.address.city||!payload.address.street||!payload.address.number||!payload.address.district))return'Preencha CEP, cidade, rua, número e bairro.';if(payload.fulfillmentType==='entrega'&&!this.deliveryForPostalCode(payload.address.postalCode))return this.deliveryAreaUnavailableMessage();if(this.hasAlcohol()&&!payload.adultConfirmed)return'Confirme que você tem 18 anos ou mais.';return''},
+  showWhatsAppOrderSummary(order){
+    const link=document.getElementById('order-whatsapp'),row=document.getElementById('order-whatsapp-row');
+    if(!link||!row)return;
+    row.classList.add('hidden');link.removeAttribute('href');
+    const number=String(this.storefront?.whatsapp||'');
+    if(this.privatePreview||order?.simulated||this.storefront?.whatsappOrderSummary!==true||!/^55[1-9]\d{9,10}$/.test(number)
+      ||!Number.isSafeInteger(order?.orderNumber)||order.orderNumber<1||!Number.isFinite(order.total)||!Array.isArray(order.whatsappItems))return;
+    const clean=value=>String(value??'').replace(/[\r\n\t]+/g,' ').trim();
+    const items=order.whatsappItems.map(item=>{
+      const choices=Array.isArray(item.choices)?item.choices.map(clean).filter(Boolean).join(', '):'';
+      return `• ${item.quantity}× ${clean(item.name)}${choices?` (${choices})`:''}`;
+    });
+    const intro=`Olá, Petisbar! Fiz o pedido #${order.orderNumber} pelo cardápio.`;
+    const details=[`Modalidade: ${order.fulfillmentType==='entrega'?'Entrega':'Retirada'}`,
+      `Pagamento escolhido: ${clean(order.paymentMethod)}`,`Total: ${this.money(order.total)}`];
+    let message=[intro,'',...details,'',...items].join('\n');
+    // Keep exceptionally large carts from creating unusable browser/app links.
+    if(encodeURIComponent(message).length>6000)message=[intro,'',...details,'',...items.slice(0,6),'Consulte o pedido no ERP para ver todos os itens.'].join('\n');
+    if(encodeURIComponent(message).length>6000)message=[intro,'',...details,'Consulte o pedido no ERP para ver os itens.'].join('\n');
+    const url=new URL(`https://wa.me/${number}`);
+    url.searchParams.set('text',message);
+    link.href=url.href;
+    row.classList.remove('hidden');
+  },
   async startPixPayment(orderId,trackingToken){
     const panel=document.getElementById('pix-payment'),help=document.getElementById('pix-payment-help'),
       qr=document.getElementById('pix-qr'),copy=document.getElementById('pix-copy'),
@@ -473,6 +497,7 @@ const Cardapio = {
       // The order has already been accepted even if the browser blocks local storage.
       if(!this.privatePreview&&body.data.trackingToken)try{localStorage.setItem('petisbar.lastTrackingToken',body.data.trackingToken)}catch{}
       const confirmationNumber=document.getElementById('order-confirmation-number'),confirmation=document.getElementById('order-confirmation'),confirmationMessage=confirmation?.querySelector('span'),trackingLink=confirmation?.querySelector('a[href="./pages/pedido.html"]');
+      this.showWhatsAppOrderSummary(body.data);
       if(body.data.simulated){
         if(confirmationNumber)confirmationNumber.textContent='Simulação concluída';
         if(confirmationMessage)confirmationMessage.textContent=this.privatePreview

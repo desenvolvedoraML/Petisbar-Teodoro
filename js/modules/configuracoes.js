@@ -27,6 +27,7 @@ const ConfiguracoesModule = {
       paymentMethods: [...form.querySelectorAll('[data-payment]:checked')].map(input => input.dataset.payment),
       promotion: String(data.get('promotion') ?? ''),
       whatsapp: String(data.get('whatsapp') ?? ''),
+      whatsappOrderSummary: data.get('whatsappOrderSummary') === 'on',
     };
     try { localStorage.setItem(this._storefrontDraftKey, JSON.stringify(draft)); }
     catch { UI.toast('Não foi possível guardar o rascunho neste navegador.', 'error'); }
@@ -113,6 +114,8 @@ const ConfiguracoesModule = {
       <fieldset><legend>Formas de pagamento</legend>${['Pix','Dinheiro','Cartão na entrega'].map(method => `<label style="display:block"><input type="checkbox" data-payment="${method}" ${payment.includes(method) ? 'checked' : ''}> ${method}</label>`).join('')}</fieldset>
       <label class="form-group">Texto da promoção<textarea class="form-input" name="promotion" rows="2" maxlength="500">${Utils.escapeHtml(draft?.promotion ?? promotion.description ?? '')}</textarea></label>
       <label class="form-group">WhatsApp do estabelecimento<input class="form-input" name="whatsapp" inputmode="tel" pattern="[0-9]{10,15}" required value="${Utils.escapeHtml(draft?.whatsapp ?? s['storefront.whatsapp'] ?? '')}"></label>
+      <label class="form-group"><input name="whatsappOrderSummary" type="checkbox" ${(draft?.whatsappOrderSummary ?? s['storefront.whatsappOrderSummary']) === true ? 'checked' : ''}> Mostrar “Enviar resumo pelo WhatsApp” após o pedido</label>
+      <small>Ative só depois de cadastrar o WhatsApp Business da loja com 55, DDD e número. Quem envia a mensagem é o cliente; o pedido já estará registrado.</small>
       <button class="btn btn-primary" type="submit">Salvar no VPS</button>
     </form>`;
   },
@@ -124,13 +127,17 @@ const ConfiguracoesModule = {
     const data = new FormData(form);
     const current = this._storefront || {};
     const promotion = (current['storefront.promotions'] || [])[0] || {};
+    const whatsapp=String(data.get('whatsapp') ?? '').trim();
+    const whatsappOrderSummary=data.get('whatsappOrderSummary')==='on';
+    if(whatsappOrderSummary&&!/^55[1-9]\d{9,10}$/.test(whatsapp)){UI.toast('Para ativar o resumo, informe 55, DDD e número do WhatsApp da loja.', 'error');return;}
     const settings = {
       'storefront.minimumOrder': Number(data.get('minimumOrder')),
       'storefront.deliveryTime': String(data.get('deliveryTime')).trim(),
       'storefront.isOpen': data.get('isOpen') === 'on',
       'storefront.paymentMethods': payments,
       'storefront.promotions': [{ ...promotion, description: String(data.get('promotion')).trim() }],
-      'storefront.whatsapp': String(data.get('whatsapp')).trim(),
+      'storefront.whatsapp': whatsapp,
+      'storefront.whatsappOrderSummary': whatsappOrderSummary,
     };
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
