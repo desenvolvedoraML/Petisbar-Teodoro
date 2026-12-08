@@ -1,12 +1,13 @@
 import { requirePermission } from '../middleware/auth.js';
 import {config} from '../config.js';
 import {weeklyHours,weeklyHoursText} from '../services/storefront-hours.js';
+import { isWhatsAppConfigured } from '../services/whatsapp-client.js';
 
 export default async function settingsRoutes(app) {
   app.get('/settings/integrations',{preHandler:requirePermission('settings.manage')},async()=>({data:{
     pix:config.MERCADOPAGO_ENABLED?(config.MERCADOPAGO_ENV==='sandbox'?'Sandbox — sem recebimento real':'Configurado — validar recebimento real'):'Não configurado',
     ifood:config.IFOOD_ENABLED?'Configurado — conferir sincronização':'Não configurado',
-    whatsapp:'Envio automático não integrado',impressora:'Impressão pelo navegador; serviço automático não integrado',
+    whatsapp:isWhatsAppConfigured()?'Meta Cloud API configurada — validar envio':'Meta Cloud API não configurada',impressora:'Impressão pelo navegador; serviço automático não integrado',
     ocr:'Consulte a leitura de comprovantes em Compras',
     email:(config.RESEND_API_KEY||(config.MAIL_USER&&config.MAIL_PASSWORD))?'Configurado — validar entrega':'Não configurado',
   }}));
