@@ -30,7 +30,7 @@ const schema = z.object({
   MAIL_FROM: z.string().email().default('petisbarteodoro@gmail.com'),
   GOOGLE_VISION_API_KEY: z.string().default(''),
   WHATSAPP_ENABLED: z.string().default('false').transform(value => value === 'true'),
-  WHATSAPP_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v23.0'),
+  WHATSAPP_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v25.0'),
   WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),
   WHATSAPP_ACCESS_TOKEN: z.string().default(''),
   WHATSAPP_VERIFY_TOKEN: z.string().default(''),
