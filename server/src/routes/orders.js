@@ -5,6 +5,7 @@ import { ORDER_STATUSES } from '../domain/orders.js';
 import { requirePermission } from '../middleware/auth.js';
 import { transitionOrderStatus } from '../services/order-effects.js';
 import { sendCustomerEmail } from '../services/customer-email.js';
+import { notifyCustomerWhatsApp } from '../services/order-whatsapp-notifications.js';
 import { roundMoney } from '../services/order-pricing.js';
 import { calculatePromotions } from '../services/promotions.js';
 import { reserveOrderStock } from '../services/order-stock-reservations.js';
@@ -289,6 +290,18 @@ export default async function orderRoutes(app) {
       await client.query('COMMIT');
       const email = emailResult.rows[0]?.email;
       if (email) void sendCustomerEmail({ email, subject: `Pedido #${current.rows[0].order_number}: ${body.data.status}`, text: `Seu pedido #${current.rows[0].order_number} agora está com status: ${body.data.status}.` }).catch(error => request.log.error({ event: 'order_status_email_failed', orderId: order.id, error: error.message }, 'falha ao enviar atualização do pedido'));
+      const previousStatus = before.rows[0].status;
+      const duplicateConfirmation = body.data.status === 'Em Produção' && previousStatus === 'Confirmado';
+      if (previousStatus !== body.data.status && !duplicateConfirmation) {
+        void notifyCustomerWhatsApp({
+          phone: current.rows[0].customer_phone,
+          status: body.data.status,
+          fulfillmentType: current.rows[0].fulfillment_type,
+          clientName: current.rows[0].client_name,
+          items: current.rows[0].items,
+          total: current.rows[0].total,
+        }).catch(error => request.log.error({ event: 'order_status_whatsapp_failed', orderId: order.id, error: error.message }, 'falha ao enviar atualização do pedido no WhatsApp'));
+      }
       return { data: serializeOrder(current.rows[0]), ...(printTicket ? { printTicket } : {}) };
     } catch (error) {
       await client.query('ROLLBACK');

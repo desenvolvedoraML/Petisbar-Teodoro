@@ -11,6 +11,7 @@ import { reserveOrderStock } from '../services/order-stock-reservations.js';
 import { hashToken, optionalCustomerAuthenticate } from '../middleware/customer-auth.js';
 import { storefrontAcceptance } from '../services/storefront-hours.js';
 import { sendCustomerEmail } from '../services/customer-email.js';
+import { notifyCustomerWhatsApp } from '../services/order-whatsapp-notifications.js';
 import { publicPixState } from '../services/public-pix-state.js';
 import { withSellableProductStock } from '../services/product-stock.js';
 
@@ -341,6 +342,16 @@ export default async function publicOrderRoutes(app) {
           subject: `Pedido #${orderNumber} recebido — Petisbar Teodoro`,
           text: `Olá, ${input.customer.name}!\n\nRecebemos seu pedido #${orderNumber}. Status atual: ${initialStatus}.\nTotal: R$ ${total.toFixed(2).replace('.', ',')}.\n\nAcompanhe o pedido pelo link disponibilizado no cardápio.`,
         }).catch(error => request.log.error({ event: 'order_email_failed', orderId: id, error: error.message }, 'falha ao enviar confirmação do pedido'));
+      }
+      if (!testStockMode && !input.tableNumber) {
+        void notifyCustomerWhatsApp({
+          event: 'received',
+          phone: input.customer.phone,
+          fulfillmentType: input.fulfillmentType,
+          clientName: input.customer.name,
+          items: priced.items,
+          total,
+        }).catch(error => request.log.error({ event: 'order_whatsapp_failed', orderId: id, error: error.message }, 'falha ao enviar confirmação do pedido no WhatsApp'));
       }
       return reply.code(201).send(response);
     } catch(error){await client.query('ROLLBACK');if(error.code==='23505'&&error.constraint?.includes('coupon'))return reply.code(409).send({error:'coupon_already_used'});throw error;} finally{client.release();}

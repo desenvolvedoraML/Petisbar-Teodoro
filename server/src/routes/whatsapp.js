@@ -18,7 +18,8 @@ export default async function whatsappRoutes(app) {
     outboundMode: isWhatsAppConfigured() ? 'template_only' : 'manual_only',
   }}));
 
-  // O envio é deliberadamente explícito nesta primeira etapa. Nenhum evento de pedido dispara mensagem sozinho.
+  // Envio manual/explícito para teste e suporte. Os avisos automáticos de
+  // pedido ficam em services/order-whatsapp-notifications.js.
   app.post('/integrations/whatsapp/template', { preHandler: requirePermission('settings.manage'), config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     if (!isWhatsAppConfigured()) return reply.code(503).send({ error: 'whatsapp_provider_not_configured' });
     const parsed = templateSchema.safeParse(request.body);
