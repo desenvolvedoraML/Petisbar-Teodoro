@@ -183,8 +183,8 @@ const SEED_PRODUTOS = [
   /* ── Petiscos (7) ───────────────────────────────────────────── */
   { id: 'p-pet001', sku: 'PET001-P', nome: 'Batata Frita',               categoria: 'Petiscos', descricao: 'Batata frita sequinha e crocante. Escolha P (300g) ou G (500g).', precoVenda: 17.90, precoIfood: 24.90, custoCompra: 4.08, ativo: true, tempoPreparo: 10, peso: 300, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-22' },
   { id: 'p-pet006', sku: 'PET001-G', nome: 'Batata Frita G — 500g',               categoria: 'Petiscos', descricao: 'Porção grande com 500g de batata frita, ideal para compartilhar', precoVenda: 24.90, precoIfood: 34.90, custoCompra: 6.78, ativo: false, tempoPreparo: 12, peso: 500, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-23' },
-  { id: 'p-pet002', sku: 'PET002', nome: 'Batata com Cheddar e Bacon', categoria: 'Petiscos', descricao: 'Batata com cheddar e bacon em tamanho P (400g) ou G (700g), com opção de adicionar bebida', precoVenda: 27.90, precoIfood: 37.90, custoCompra: 7.40, ativo: true, tempoPreparo: 12, peso: null, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-22' },
-  { id: 'p-pet007', sku: 'PET002-G', nome: 'Batata com Cheddar e Bacon G — 700g', categoria: 'Petiscos', descricao: 'Produto substituído pela Batata com Cheddar e Bacon personalizável', precoVenda: 39.90, precoIfood: 54.90, custoCompra: 13.40, ativo: false, tempoPreparo: 14, peso: 700, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-23' },
+  { id: 'p-pet002', sku: 'PET002', nome: 'Batata com Cheddar e Bacon', categoria: 'Petiscos', descricao: 'Batata frita com cheddar e bacon. Porção total de 300 g (P) ou 500 g (G), com as coberturas incluídas.', precoVenda: 27.90, precoIfood: 37.90, custoCompra: 7.40, ativo: true, tempoPreparo: 12, peso: 300, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-22' },
+  { id: 'p-pet007', sku: 'PET002-G', nome: 'Batata com Cheddar e Bacon G — 500 g', categoria: 'Petiscos', descricao: 'Produto substituído pela Batata com Cheddar e Bacon personalizável', precoVenda: 39.90, precoIfood: 54.90, custoCompra: 13.40, ativo: false, tempoPreparo: 14, peso: 500, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-23' },
   { id: 'p-pet003', sku: 'PET003', nome: 'Calabresa Frita',                       categoria: 'Petiscos',      descricao: 'Porção de calabresa frita acebolada',                         precoVenda: 36.90, custoCompra: 14.60, ativo: true, tempoPreparo: 12, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-22' },
   { id: 'p-pet004', sku: 'PET004', nome: 'Frango a Passarinho',                   categoria: 'Petiscos',      descricao: 'Frango a passarinho temperado e frito na hora',               precoVenda: 44.90, custoCompra: 17.80, ativo: true, tempoPreparo: 18, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-22' },
   { id: 'p-pet005', sku: 'PET005', nome: 'Isca de Carne',                         categoria: 'Petiscos',      descricao: 'Iscas de carne fritas para compartilhar',                     precoVenda: 49.90, custoCompra: 21.40, ativo: true, tempoPreparo: 16, estoqueAtual: 0, estoqueMinimo: 0, dataCadastro: '2026-07-22' },
@@ -371,9 +371,9 @@ const SEED_FICHAS = [
   {
     id: 'f-pet002', produtoId: 'p-pet002', rendimento: 1,
     itens: [
-      { ingredienteId: 'i-016', quantidade: 300, unidade: 'g'  },
-      { ingredienteId: 'i-017', quantidade: 60,  unidade: 'g'  },
-      { ingredienteId: 'i-018', quantidade: 40,  unidade: 'g'  },
+      { ingredienteId: 'i-016', quantidade: 225, unidade: 'g'  },
+      { ingredienteId: 'i-017', quantidade: 45,  unidade: 'g'  },
+      { ingredienteId: 'i-018', quantidade: 30,  unidade: 'g'  },
       { ingredienteId: 'i-022', quantidade: 50,  unidade: 'ml' },
       { ingredienteId: 'i-023', quantidade: 3,   unidade: 'g'  },
       { ingredienteId: 'i-030', quantidade: 1,   unidade: 'un' },
@@ -383,9 +383,9 @@ const SEED_FICHAS = [
   {
     id: 'f-pet007', produtoId: 'p-pet007', rendimento: 1,
     itens: [
-      { ingredienteId: 'i-016', quantidade: 500, unidade: 'g'  },
-      { ingredienteId: 'i-017', quantidade: 120, unidade: 'g'  },
-      { ingredienteId: 'i-018', quantidade: 80,  unidade: 'g'  },
+      { ingredienteId: 'i-016', quantidade: 357, unidade: 'g'  },
+      { ingredienteId: 'i-017', quantidade: 86, unidade: 'g'  },
+      { ingredienteId: 'i-018', quantidade: 57,  unidade: 'g'  },
       { ingredienteId: 'i-022', quantidade: 80,  unidade: 'ml' },
       { ingredienteId: 'i-023', quantidade: 5,   unidade: 'g'  },
       { ingredienteId: 'i-031', quantidade: 1,   unidade: 'un' },

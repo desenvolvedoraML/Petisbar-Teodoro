@@ -31,6 +31,51 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       }
       await call('POST','/operations/tables',{number:''},true,400);
     });
+    await t.test('migração de pesos padroniza a porção e as coberturas sem alterar preços', async () => {
+      const connection = await db.connect();
+      const options = JSON.stringify([{key:'size',options:[
+        {value:'P',label:'P — 400g',priceMode:'base'},
+        {value:'G',label:'G — 700g',priceMode:'replace',priceProductId:'p-pet007'},
+      ]},{key:'drink',options:[{value:'none',label:'Sem bebida'}]}]);
+      try {
+        await connection.query('BEGIN');
+        await connection.query(`
+          CREATE TEMP TABLE products (id text, name text, description text, option_groups jsonb, weight_grams numeric,
+            sale_price numeric, updated_at timestamptz);
+          CREATE TEMP TABLE technical_sheets (id text, product_id text, yield numeric);
+          CREATE TEMP TABLE technical_sheet_items (sheet_id text, ingredient_id text, quantity numeric, unit text);
+          INSERT INTO technical_sheets VALUES ('small','p-pet002',1), ('large','p-pet007',2);
+          INSERT INTO technical_sheet_items VALUES
+            ('small','i-016',300,'g'),('small','i-017',60,'g'),('small','i-018',40,'g'),
+            ('large','i-016',1,'kg'),('large','i-017',240,'g'),('large','i-018',160,'g'),
+            ('small','i-022',50,'ml');
+        `);
+        await connection.query(`INSERT INTO products VALUES
+          ('p-pet002','Batata com Cheddar e Bacon','Descrição antiga',$1,NULL,27.9,NOW()),
+          ('p-pet007','Batata com Cheddar e Bacon G — 700g','Variante','[]',700,39.9,NOW())`, [options]);
+        const migration=await readFile(new URL('../../database/migrations/039_standard_fries_portion_sizes.sql',import.meta.url),'utf8');
+        await connection.query(migration);
+        const {rows:[small,large]}=await connection.query('SELECT * FROM products ORDER BY id');
+        assert.equal(Number(small.sale_price),27.9);
+        assert.equal(Number(large.sale_price),39.9);
+        assert.equal(Number(small.weight_grams),300);
+        assert.equal(Number(large.weight_grams),500);
+        assert.deepEqual(small.option_groups[0].options.map(option=>option.label),['P — 300 g','G — 500 g']);
+        assert.equal(small.option_groups[0].options[1].priceProductId,'p-pet007');
+        assert.equal(small.option_groups[1].key,'drink');
+        const components=await connection.query(`
+          SELECT sheet.product_id, SUM(CASE item.unit WHEN 'kg' THEN item.quantity*1000 ELSE item.quantity END)/sheet.yield AS grams
+          FROM technical_sheet_items item JOIN technical_sheets sheet ON sheet.id=item.sheet_id
+          WHERE item.ingredient_id IN ('i-016','i-017','i-018') GROUP BY sheet.product_id,sheet.yield ORDER BY sheet.product_id
+        `);
+        assert.deepEqual(components.rows.map(row=>Number(row.grams)),[300,500]);
+        const oil=await connection.query("SELECT quantity FROM technical_sheet_items WHERE ingredient_id='i-022'");
+        assert.equal(Number(oil.rows[0].quantity),50);
+      } finally {
+        await connection.query('ROLLBACK');
+        connection.release();
+      }
+    });
     await t.test('lançamentos e arquivo fiscal são internos, persistentes e coerentes no resumo',async()=>{
       await call('POST','/finance/entries',{date:'2026-02-30',description:tag,category:'Outros',type:'Entrada',value:1},true,400);
       const expense=(await call('POST','/finance/entries',{date:'2099-01-10',description:tag,category:'Outros',type:'Saída',value:7},true,201)).data;

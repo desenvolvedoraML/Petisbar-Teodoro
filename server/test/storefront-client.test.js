@@ -249,10 +249,10 @@ test('compara os tamanhos da frita e da turbinada pelo preço real por 100 g', (
   const plain={id:'p-pet001',name:'Batata Frita',sale_price:17.9,option_prices:{G:24.9}};
   const loaded={id:'p-pet002',name:'Batata com Cheddar e Bacon',sale_price:27.9,
     option_groups:[{key:'size',type:'radio',label:'Escolha o tamanho',required:true,options:[
-      {value:'P',label:'P — 400g',priceMode:'base'},
-      {value:'G',label:'G — 700g',priceMode:'replace',priceProductPrice:39.9},
+      {value:'P',label:'P — 300 g',priceMode:'base'},
+      {value:'G',label:'G — 500 g',priceMode:'replace',priceProductPrice:39.9},
     ]}]};
-  for (const [product, extraWeight, extraPrice, pricePer100g] of [[plain,200,7,4.98],[loaded,300,12,5.7]]) {
+  for (const [product, extraWeight, extraPrice, pricePer100g] of [[plain,200,7,4.98],[loaded,200,12,7.98]]) {
     const config=client.customizationConfig(product);
     client.pendingCustomization={product,config};
     client.renderCustomization();

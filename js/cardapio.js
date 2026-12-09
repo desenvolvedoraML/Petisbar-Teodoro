@@ -157,7 +157,7 @@ const Cardapio = {
     'p-1791993044967-fl6uf':'Batata recheada super cremosa com iscas de carne ao molho, muçarela gratinada e requeijão cremoso.',
     'p-1791993015540-7arr9':'Batata recheada super cremosa com strogonoff de carne, muçarela gratinada e requeijão cremoso.',
     'p-br004':'Batata recheada super cremosa com strogonoff de frango, muçarela gratinada e batata palha crocante.',
-    'p-pet002':'Porção generosa de batata frita crocante, coberta com cheddar cremoso e bacon dourado. Escolha P (aprox. 400g) ou G (aprox. 700g).',
+    'p-pet002':'Batata frita crocante com cheddar e bacon. Os pesos de 300 g e 500 g incluem a cobertura.',
     'p-pet001':'Batata frita sequinha, dourada e crocante, perfeita para compartilhar. Escolha P (aprox. 300g) ou G (aprox. 500g).',
     'p-pet003':'Porção generosa de calabresa douradinha e acebolada, cheia de sabor para compartilhar.',
     'p-pet004':'Frango a passarinho bem temperado, dourado e frito na hora, perfeito para petiscar.',
@@ -311,7 +311,7 @@ const Cardapio = {
     if(id==='p-drk001'){const prices=product.option_prices?.flavors||{};return{groups:[{key:'flavor',label:'Escolha o sabor',required:true,options:[['natural','Limão'],...([['morango','Morango'],['maracuja','Maracujá']].filter(([key])=>prices[key]!=null&&Number.isFinite(Number(prices[key]))).map(([key,label])=>[key,`${label} (${this.money(Number(prices[key]))})`]))]}]}};
     if(['p-drk004','p-drk005','p-drk006'].includes(id))return{groups:[{key:'flavor',label:'Escolha o sabor',required:true,options:flavors}]};
     if(['p-drk010','p-drk011'].includes(id))return{groups:[{key:'size',label:'Escolha o tamanho',required:true,options:[['500ml','500 ml'],...(Number.isFinite(Number(product.option_prices?.['700ml']))&&product.option_prices?.['700ml']!=null?[['700ml',`700 ml (${this.money(Number(product.option_prices['700ml']))})`]]:[])]},{key:'beverage',label:'Escolha a bebida',required:true,options:[['vodka','Vodka Smirnoff',null],['whisky','Whisky','retirada']]},{key:'iceFlavor',label:'Escolha o sabor do gelo',required:true,options:[['coco','Coco'],['maracuja','Maracujá']]}]};
-    if(id==='p-pet002'){const price=product.option_prices||{},drinks=price.drinks||{};return{groups:[{key:'size',label:'Escolha o tamanho',required:true,options:[['P','P — 400g'],...(Number.isFinite(Number(price.G))&&price.G!=null?[['G',`G — 700g (${this.money(Number(price.G))})`]]:[])]},{key:'drink',label:'Adicionar uma bebida',options:[['none','Sem bebida'],...([['coca-cola','Coca-Cola 350ml'],['guarana','Guaraná Antarctica 350ml'],['agua','Água mineral 500ml']].filter(([key])=>drinks[key]!=null&&Number.isFinite(Number(drinks[key]))).map(([key,label])=>[key,`${label} (+ ${this.money(Number(drinks[key]))})`]))]}]}};
+    if(id==='p-pet002'){const price=product.option_prices||{},drinks=price.drinks||{};return{groups:[{key:'size',label:'Escolha o tamanho',required:true,options:[['P','P — 300g'],...(Number.isFinite(Number(price.G))&&price.G!=null?[['G',`G — 500g (${this.money(Number(price.G))})`]]:[])]},{key:'drink',label:'Adicionar uma bebida',options:[['none','Sem bebida'],...([['coca-cola','Coca-Cola 350ml'],['guarana','Guaraná Antarctica 350ml'],['agua','Água mineral 500ml']].filter(([key])=>drinks[key]!=null&&Number.isFinite(Number(drinks[key]))).map(([key,label])=>[key,`${label} (+ ${this.money(Number(drinks[key]))})`]))]}]}};
     if(id==='p-pet001'){const price=product.option_prices?.G;return{groups:[{key:'size',label:'Escolha o tamanho',required:true,options:[['P','P — 300g'],...(price!=null&&Number.isFinite(Number(price))?[['G',`G — 500g (${this.money(Number(price))})`]]:[])]}]}};
     return null;
   },
@@ -437,7 +437,7 @@ const Cardapio = {
       return `<fieldset class="customization-group">
         <legend>${this.escape(group.label)} ${group.required ? '<span class="customization-required">Obrigatório</span>' : ''}</legend>
         <div class="customization-options${comparison ? ' fries-size-options' : ''}">${options}</div>
-        ${comparison ? '<p class="customization-help fries-size-help">Preços da porção sem promoções, bebidas ou adicionais.</p>' : ''}
+        ${comparison ? `<p class="customization-help fries-size-help">${product.id==='p-pet002'?'O peso inclui o cheddar e o bacon da receita. ':''}Preços da porção sem promoções, bebidas ou adicionais.</p>` : ''}
       </fieldset>`;
     }).join('');
     document.getElementById('customization-title').textContent = product.name;
