@@ -44,6 +44,28 @@ function icon(name) {
   return element;
 }
 
+function showClosedNotice() {
+  const key = 'petisbar.avisoLojaFechada';
+  try { if (sessionStorage.getItem(key)) return; } catch {}
+  const dialog = node('dialog', '', 'vitrine-closed-dialog');
+  dialog.setAttribute('aria-labelledby', 'vitrine-closed-title');
+  dialog.setAttribute('aria-describedby', 'vitrine-closed-message');
+  const heading = node('h2', 'Que pena, estamos fechados agora!');
+  heading.id = 'vitrine-closed-title';
+  const message = node('p', 'Falta um pouquinho para você se deliciar com as nossas maravilhas. Enquanto isso, confira o cardápio e volte para pedir quando abrirmos.');
+  message.id = 'vitrine-closed-message';
+  const dismiss = node('button', 'Entendi', 'vitrine-button');
+  dismiss.type = 'button';
+  dismiss.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => {
+    try { sessionStorage.setItem(key, '1'); } catch {}
+    dialog.remove();
+  }, { once: true });
+  dialog.append(heading, message, dismiss);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 const privatePreview = location.pathname === '/api/v1/storefront-preview/cardapio';
 if (page && !privatePreview) {
   const main = document.querySelector('main');
@@ -92,6 +114,11 @@ if (page && !privatePreview) {
     if (/^[1-9]\d{9,14}$/.test(phone)) {
       contact.href = 'https://wa.me/' + phone;
       contact.hidden = false;
+    }
+    if (data.isOpen === false && data.allowOrdersWithoutStockForTesting !== true &&
+        ['inicio', 'cardapio'].includes(page)) showClosedNotice();
+    if (data.isOpen || data.allowOrdersWithoutStockForTesting) {
+      try { sessionStorage.removeItem('petisbar.avisoLojaFechada'); } catch {}
     }
     const status = document.querySelector('#home-status');
     if (status) {
@@ -192,7 +219,9 @@ if (page === 'inicio') {
       const photo = photoFor(product);
       if (photo) card.append(photo);
       card.append(node('strong', product.name));
-      if (product.current_stock != null && Number(product.current_stock) <= 0) card.append(node('span', 'Indisponível'));
+      if (product.sale_price != null && Number.isFinite(Number(product.sale_price))) {
+        card.append(node('span', formatMoney(Number(product.sale_price))));
+      }
       featured.querySelector('.vitrine-cards').append(card);
     }
     featured.hidden = !selections.length;
