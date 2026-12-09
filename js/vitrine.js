@@ -201,28 +201,12 @@ if (page === 'inicio') {
     const available = data.filter(product => product.current_stock == null || Number(product.current_stock) > 0);
     const choices = orderedGroups.map(group => available.find(product => categoryLabel(product.category) === group)).filter(Boolean);
     const hero = document.querySelector('#home-hero-photo');
-    const heroPhotos = [
-      {
-        category: 'Batatas Recheadas',
-        fallback: 'assets/products/batatas-recheadas-referencia.jpg',
-        alt: 'Batata recheada',
-      },
-      {
-        category: 'Batidinha de Açaí',
-        fallback: 'assets/products/acai.jpg',
-        alt: 'Batidinha de açaí',
-      },
-    ].map(item => {
-      const product = [...choices, ...available, ...data].find(candidate =>
-        categoryLabel(candidate.category) === item.category &&
-        productPhoto(candidate.photo_url) &&
-        !candidate.photo_url.includes('/assets/catalogo/')
-      );
-      return {
-        src: product ? productPhoto(product.photo_url) : new URL(item.fallback, root),
-        alt: product?.name || item.alt,
-      };
-    });
+    const heroPhotos = ['Batatas Recheadas', 'Batidinha de Açaí']
+      .map(category => [...available, ...data].find(product =>
+        categoryLabel(product.category) === category && productPhoto(product.photo_url)
+      ))
+      .filter(Boolean)
+      .map(product => ({ src: productPhoto(product.photo_url), alt: product.name }));
     if (heroPhotos.length) {
       let activeHeroPhoto = 0;
       const showHeroPhoto = index => {
