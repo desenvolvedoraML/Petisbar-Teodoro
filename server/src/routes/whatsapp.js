@@ -14,7 +14,7 @@ export default async function whatsappRoutes(app) {
   app.get('/integrations/whatsapp/status', { preHandler: requirePermission('settings.manage') }, async () => ({ data: {
     enabled: config.WHATSAPP_ENABLED,
     configured: isWhatsAppConfigured(),
-    provider: 'meta_cloud_api',
+    provider: 'ycloud',
     outboundMode: isWhatsAppConfigured() ? 'template_only' : 'manual_only',
   }}));
 
@@ -29,11 +29,8 @@ export default async function whatsappRoutes(app) {
     return { data: result };
   });
 
-  app.get('/integrations/whatsapp/webhook', async (request, reply) => {
-    const query = request.query || {};
-    if (query['hub.mode'] !== 'subscribe' || query['hub.verify_token'] !== config.WHATSAPP_VERIFY_TOKEN) return reply.code(403).send('forbidden');
-    return reply.type('text/plain').send(String(query['hub.challenge'] || ''));
-  });
-
+  // Webhook da YCloud (status de entrega das mensagens). A YCloud assina os
+  // eventos com o segredo configurado no painel dela; por enquanto só
+  // confirmamos o recebimento.
   app.post('/integrations/whatsapp/webhook', async (_request, reply) => reply.code(200).send({ received: true }));
 }
