@@ -1,35 +1,9 @@
-<!doctype html>
-<html lang="pt-BR">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#12110f">
-  <title>Diversão | Petisbar Teodoro</title>
-  <link rel="stylesheet" href="../css/vitrine.css">
-</head>
-<body data-vitrine="diversao">
-  <main id="conteudo" class="vitrine-main vitrine-narrow">
-    <h1>Diversão</h1>
-    <p>Jogos rápidos para passar o tempo enquanto seu pedido fica pronto.</p>
-    <section class="vitrine-panel" aria-labelledby="memory-title">
-      <h2 id="memory-title">Jogo da memória</h2>
-      <p>Vire duas cartas por vez para encontrar os seis pares.</p>
-      <button id="memory-start" class="vitrine-button" type="button">Começar</button>
-      <div id="memory-board" class="memory-board"></div>
-      <p id="memory-status" role="status"></p>
-    </section>
-    <section class="vitrine-panel" aria-labelledby="quiz-title">
-      <h2 id="quiz-title">Quiz do Petisbar</h2>
-      <button id="quiz-start" class="vitrine-button" type="button">Começar</button>
-      <div id="quiz-question"></div>
-      <p id="quiz-status" role="status"></p>
-    </section>
-    <section class="vitrine-panel" aria-labelledby="rewards-title">
-      <h2 id="rewards-title">Fidelidade e raspadinha</h2>
-      <a href="./minha-conta.html#account-stamps">Ver meu cartão de selos</a>
-      <p>Para resgatar uma raspadinha da sacola, abra o QR Code recebido com o seu pedido. Cupons são aplicados no carrinho.</p>
-    </section>
-  </main>
-  <script type="module" src="../js/diversao.js"></script>
-</body>
-</html>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#12110f"><title>Diversão | Petisbar Teodoro</title><link rel="stylesheet" href="../css/vitrine.css"><link rel="stylesheet" href="../css/diversao.css?v=1"></head>
+<body data-vitrine="diversao"><main id="conteudo" class="vitrine-main fun-main">
+<header class="fun-hero"><div><span class="eyebrow">UM INTERVALO MAIS GOSTOSO</span><h1>A diversão está<br>servida<span class="gold">.</span></h1><p>Enquanto seu pedido fica pronto, escolha um desafio e divirta-se!</p><a href="#jogos" class="vitrine-button">Escolher um jogo <span aria-hidden="true">↓</span></a></div><div class="hero-art" aria-hidden="true"><span>✦</span><div class="potato-face">●<i>ᴗ</i>●</div><b>HORA DE<br>BRINCAR!</b></div></header>
+<nav id="jogos" class="game-nav" aria-label="Escolha um jogo"><a href="#corrida">🥔 <span>Corre, batatinha!</span></a><a href="#memoria">🃏 <span>Jogo da memória</span></a><a href="#quiz">✦ <span>Quiz do Petisbar</span></a></nav>
+<section id="corrida" class="game-panel runner-panel" aria-labelledby="runner-title"><div class="panel-heading"><div><span class="eyebrow">01 / UM PULO DE CADA VEZ</span><h2 id="runner-title">Corre, batatinha!</h2><p>Pule os garfos e veja até onde você consegue chegar.</p></div><div class="scorebox">PONTOS <strong id="runner-score">0</strong></div></div><div id="runner-stage" class="runner-stage" aria-label="Pista do jogo da batatinha"><div class="sun"></div><div class="cloud cloud-one"></div><div class="cloud cloud-two"></div><div class="hills"></div><div id="runner-potato" class="runner-potato" aria-hidden="true"><span>● ᴗ ●</span></div><div id="runner-obstacles"></div><div class="ground"></div><div id="runner-overlay" class="runner-overlay"><strong>Preparar, apontar... pular!</strong><span>Toque na pista, use o botão ou aperte espaço.</span><button id="runner-start" class="vitrine-button" type="button">Começar a correr →</button></div></div><div class="game-footer"><p id="runner-status" role="status">Toque ou aperte espaço para pular.</p><button id="runner-jump" class="outline-button" type="button">↑ Pular</button></div></section>
+<section id="memoria" class="game-panel" aria-labelledby="memory-title"><div class="panel-heading"><div><span class="eyebrow">02 / ENCONTRE OS PARES</span><h2 id="memory-title">Jogo da memória</h2><p>Encontre os seis pares de imagens.</p></div><div class="scorebox">PARES <strong id="memory-count">0 / 6</strong></div></div><div id="memory-board" class="memory-board"></div><div class="game-footer"><p id="memory-status" role="status">Pronto para começar?</p><button id="memory-start" class="outline-button" type="button">Começar</button></div></section>
+<section id="quiz" class="game-panel quiz-panel" aria-labelledby="quiz-title"><div class="panel-heading"><div><span class="eyebrow">03 / TESTE SEUS CONHECIMENTOS</span><h2 id="quiz-title">Quiz do Petisbar</h2><p>Uma pitada de curiosidade para acompanhar seu pedido.</p></div><span class="quiz-icon" aria-hidden="true">✳</span></div><div id="quiz-question" class="quiz-question"><p>Preparado para o desafio? São três perguntas rápidas!</p></div><p id="quiz-status" class="quiz-status" role="status"></p><button id="quiz-start" class="vitrine-button" type="button">Começar o quiz →</button></section>
+<section class="rewards"><div><span class="eyebrow">MAIS PARA VOCÊ</span><h2>Fidelidade e raspadinha</h2><p>Consulte seus selos e use a raspadinha recebida com seu pedido.</p></div><a class="outline-button" href="./minha-conta.html#account-stamps">Ver meu cartão →</a></section>
+</main><script type="module" src="../js/diversao.js?v=2"></script></body></html>
