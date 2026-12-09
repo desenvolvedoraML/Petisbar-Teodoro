@@ -135,7 +135,7 @@ function productPhoto(value) {
   if (!value) return null;
   try {
     const url = new URL(String(value).replace(/^\.\.\//, './'), root);
-    if (url.origin === root.origin && /\/assets\//.test(url.pathname)) return null;
+    if (url.origin === root.origin && /\/assets\/(?!catalogo\/)/.test(url.pathname)) return null;
     if (location.hostname.endsWith('github.io') && url.pathname.startsWith('/api/v1/')) return apiUrl(url.pathname.slice('/api/v1'.length) + url.search);
     if (url.protocol === 'https:' || url.origin === root.origin) return url;
   } catch {}
@@ -200,7 +200,7 @@ if (page === 'inicio') {
     categories.hidden = !groups.length;
     const available = data.filter(product => product.current_stock == null || Number(product.current_stock) > 0);
     const choices = orderedGroups.map(group => available.find(product => categoryLabel(product.category) === group)).filter(Boolean);
-    const heroProduct = [...choices, ...available, ...data].find(product => productPhoto(product.photo_url));
+    const heroProduct = [...choices, ...available, ...data].find(product => productPhoto(product.photo_url) && !product.photo_url.includes('/assets/catalogo/'));
     if (heroProduct) {
       const hero = document.querySelector('#home-hero-photo');
       hero.addEventListener('error', () => {
@@ -217,8 +217,12 @@ if (page === 'inicio') {
     for (const product of selections) {
       const card = link('cardapio.html?busca=' + encodeURIComponent(product.name), '', 'vitrine-card');
       const photo = photoFor(product);
-      if (photo) card.append(photo);
+      if (photo) {
+        if (photo.src.includes('/assets/catalogo/')) photo.classList.add('catalog-reference-photo');
+        card.append(photo);
+      }
       card.append(node('strong', product.name));
+      if (photo?.classList.contains('catalog-reference-photo')) card.append(node('span', 'Foto ilustrativa'));
       if (product.sale_price != null && Number.isFinite(Number(product.sale_price))) {
         card.append(node('span', formatMoney(Number(product.sale_price))));
       }

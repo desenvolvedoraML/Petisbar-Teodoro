@@ -174,3 +174,8 @@ body[data-vitrine] :focus-visible { outline: 2px solid var(--v-gold); outline-of
 .vitrine-closed-dialog h2 { margin: 0; font: 700 clamp(1.8rem, 5vw, 2.2rem)/1.1 'Barlow Condensed', system-ui, sans-serif; }
 .vitrine-closed-dialog p { margin: 12px 0 20px; line-height: 1.5; color: var(--v-muted); }
 .vitrine-closed-dialog button { background: var(--v-gold); border: 0; color: #19140b; font-family: inherit; cursor: pointer; }
+
+.vitrine-shell img.catalog-reference-photo { object-fit: contain; background: #edeae4; }
+.catalog-photo-note { display: block; color: var(--v-muted); font-size: .76rem; }
+.vitrine-narrow > ul { line-height: 1.5; }
+.vitrine-narrow > ul li { margin-bottom: 12px; }
