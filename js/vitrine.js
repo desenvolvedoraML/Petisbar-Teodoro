@@ -200,17 +200,53 @@ if (page === 'inicio') {
     categories.hidden = !groups.length;
     const available = data.filter(product => product.current_stock == null || Number(product.current_stock) > 0);
     const choices = orderedGroups.map(group => available.find(product => categoryLabel(product.category) === group)).filter(Boolean);
-    const heroProduct = [...choices, ...available, ...data].find(product => productPhoto(product.photo_url) && !product.photo_url.includes('/assets/catalogo/'));
-    if (heroProduct) {
-      const hero = document.querySelector('#home-hero-photo');
+    const hero = document.querySelector('#home-hero-photo');
+    const heroPhotos = [
+      {
+        category: 'Batatas Recheadas',
+        fallback: 'assets/products/batatas-recheadas-referencia.jpg',
+        alt: 'Batata recheada',
+      },
+      {
+        category: 'Batidinha de Açaí',
+        fallback: 'assets/products/acai.jpg',
+        alt: 'Batidinha de açaí',
+      },
+    ].map(item => {
+      const product = [...choices, ...available, ...data].find(candidate =>
+        categoryLabel(candidate.category) === item.category &&
+        productPhoto(candidate.photo_url) &&
+        !candidate.photo_url.includes('/assets/catalogo/')
+      );
+      return {
+        src: product ? productPhoto(product.photo_url) : new URL(item.fallback, root),
+        alt: product?.name || item.alt,
+      };
+    });
+    if (heroPhotos.length) {
+      let activeHeroPhoto = 0;
+      const showHeroPhoto = index => {
+        const photo = heroPhotos[index];
+        hero.classList.add('is-changing');
+        window.setTimeout(() => {
+          hero.src = photo.src;
+          hero.alt = photo.alt;
+          hero.classList.add('is-product');
+          hero.classList.remove('is-changing');
+        }, 220);
+      };
       hero.addEventListener('error', () => {
         hero.src = new URL('assets/petisbar-teodoro-logo.jpg', root);
         hero.alt = 'Petisbar Teodoro';
-        hero.classList.remove('is-product');
+        hero.classList.remove('is-product', 'is-changing');
       }, { once: true });
-      hero.src = productPhoto(heroProduct.photo_url);
-      hero.alt = heroProduct.name;
-      hero.classList.add('is-product');
+      showHeroPhoto(activeHeroPhoto);
+      if (heroPhotos.length > 1) {
+        window.setInterval(() => {
+          activeHeroPhoto = (activeHeroPhoto + 1) % heroPhotos.length;
+          showHeroPhoto(activeHeroPhoto);
+        }, 5000);
+      }
     }
     const fallback = orderedGroups.map(group => data.find(product => categoryLabel(product.category) === group));
     const selections = [...new Set([...choices, ...fallback])].filter(Boolean).slice(0, 4);
