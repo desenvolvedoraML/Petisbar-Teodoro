@@ -71,6 +71,31 @@ const RelatoriosModule = {
     return this._renderVendas();
   },
 
+  _renderAcquisition() {
+    if (!this._serverMode || !this._data?.acquisition) return '';
+    const totals = new Map();
+    for (const row of this._data.acquisition) {
+      if (!this._inPeriod(row.date)) continue;
+      const total = totals.get(row.channel) || { orders: 0, revenue: 0 };
+      total.orders += row.orders;
+      total.revenue += row.revenue;
+      totals.set(row.channel, total);
+    }
+    const sorted = [...totals].sort((a, b) => b[1].orders - a[1].orders || a[0].localeCompare(b[0], 'pt-BR'));
+    return `
+      <h3 style="margin:var(--sp-5) 0 var(--sp-3)">Origem dos pedidos</h3>
+      <p>Pedidos não cancelados e valor das vendas concluídas no período selecionado.</p>
+      ${sorted.length ? `<div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Canal</th><th>Pedidos</th><th>Vendas concluídas</th></tr></thead>
+          <tbody>${sorted.map(([channel, total]) => `<tr>
+            <td>${Utils.escapeHtml(channel)}</td><td>${total.orders}</td><td>${Utils.currency(total.revenue)}</td>
+          </tr>`).join('')}</tbody>
+        </table>
+      </div>` : '<div class="empty-state"><p>Nenhum pedido no período.</p></div>'}
+    `;
+  },
+
   _renderVendas() {
     const finance = this._finance();
     const filtrar = f => this._inPeriod(f.date);
@@ -146,6 +171,7 @@ const RelatoriosModule = {
           </table>
         </div>
       ` : '<div class="empty-state"><p>Nenhum dado de venda no período.</p></div>'}
+      ${this._renderAcquisition()}
       ${this._serverMode && (this._data?.promotionPerformance || []).length ? `
         <h3 style="margin:var(--sp-5) 0 var(--sp-3)">Promoções concluídas · histórico completo</h3>
         <div class="table-wrap"><table class="data-table"><thead><tr><th>Promoção</th><th>Tipo</th><th>Pedidos</th><th>Vendas com promoção</th><th>Descontos</th></tr></thead><tbody>

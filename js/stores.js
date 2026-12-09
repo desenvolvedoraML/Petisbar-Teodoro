@@ -444,7 +444,7 @@ const SEED_FICHAS = [
 
 /* ── Domínio: Pedidos e Clientes ─────────────────────────────── */
 
-const ORIGENS = ['WhatsApp', 'iFood', 'Site', 'Instagram', 'Balcão', 'Telefone'];
+const ORIGENS = ['WhatsApp', 'iFood', 'Site', 'Instagram', 'Balcão', 'Telefone', 'Google', 'Outro canal'];
 
 const STATUS_PEDIDO = [
   'Novo', 'Aguardando Pagamento', 'Pago', 'Confirmado',

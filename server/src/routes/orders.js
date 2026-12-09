@@ -58,7 +58,7 @@ const manualDeliveryAddressSchema = z.object({
 const createSchema = z.object({
   clientId: z.string().max(100).nullable().optional(),
   clientName: z.string().trim().min(1).max(120).default('Balcão'),
-  source: z.enum(['WhatsApp', 'iFood', 'Site', 'Instagram', 'Balcão', 'Telefone']).default('Balcão'),
+  source: z.enum(['WhatsApp', 'iFood', 'Site', 'Instagram', 'Balcão', 'Telefone', 'Google', 'Outro canal']).default('Balcão'),
   paymentMethod: z.enum(['Dinheiro', 'Cartão Débito', 'Cartão Crédito', 'PIX', 'iFood', 'Fiado']),
   notes: z.string().trim().max(500).default(''),
   scheduledFor:z.string().datetime().nullable().optional(),
@@ -81,6 +81,7 @@ function serializeOrder(row) {
     orderNumber: Number(row.order_number),
     barcode: orderBarcode(row.order_number),
     source: row.source,
+    acquisitionChannel: row.acquisition_channel,
     clientId: row.client_id,
     clientName: row.client_name,
     customerPhone: row.customer_phone,

@@ -157,7 +157,16 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
     await call('PUT','/settings',{'storefront.isOpen':true,'storefront.hours':`Segunda à Domingo - ${clockAt(-60)} até ${clockAt(60)}`,'storefront.minimumOrder':1,'storefront.allowOrdersWithoutStockForTesting':false});
     let order;
     await t.test('pedido público, repetição concorrente, produção, retirada e estorno',async()=>{
-      const payload={...publicOrder(),notes:'[TESTE SEM ESTOQUE] texto do cliente'};const orders=await Promise.all([call('POST','/public/orders',payload,false,201),call('POST','/public/orders',payload,false,201)]);assert.equal(orders[0].data.id,orders[1].data.id);order=orders[0].data;
+      const payload={...publicOrder(),notes:'[TESTE SEM ESTOQUE] texto do cliente',acquisitionChannel:'Instagram'};
+      const orders=await Promise.all([call('POST','/public/orders',payload,false,201),call('POST','/public/orders',payload,false,201)]);
+      assert.equal(orders[0].data.id,orders[1].data.id);
+      order=orders[0].data;
+      const retried=await call('POST','/public/orders',{...payload,acquisitionChannel:'Google'},false,201);
+      assert.equal(retried.data.id,order.id);
+      const tracked=await q('SELECT source,acquisition_channel FROM orders WHERE id=$1',[order.id]);
+      assert.deepEqual(tracked.rows[0],{source:'Cardápio Digital',acquisition_channel:'Instagram'});
+      const beforeReports=(await call('GET','/reports/overview')).data.acquisition;
+      assert.ok(beforeReports.some(row=>row.channel==='Instagram' && row.orders===1 && row.revenue===0));
        assert.equal(order.status,'Novo');
        const accepted=await call('PATCH',`/orders/${order.id}/status`,{status:'Em Produção'});
        assert.equal(accepted.data.status,'Em Produção');
@@ -168,6 +177,8 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       await Promise.all([call('PATCH',`/orders/${order.id}/status`,{status:'Entregue'}),call('PATCH',`/orders/${order.id}/status`,{status:'Entregue'})]);
       assert.equal(Number((await q('SELECT current_stock FROM ingredients WHERE id=$1',[ingredient])).rows[0].current_stock),1.9);
       assert.equal(Number((await q("SELECT count(*) FROM financial_entries WHERE reference_id=$1 AND category='Vendas'",[order.id])).rows[0].count),1);
+      const afterReports=(await call('GET','/reports/overview')).data.acquisition;
+      assert.ok(afterReports.some(row=>row.channel==='Instagram' && row.orders===1 && row.revenue===Number(order.total)));
       await call('PATCH',`/orders/${order.id}/status`,{status:'Cancelado'});assert.equal(Number((await q('SELECT current_stock FROM ingredients WHERE id=$1',[ingredient])).rows[0].current_stock),2);
     });
     await t.test('Pix pendente só libera após recurso confirmado e taxa não duplica',async()=>{

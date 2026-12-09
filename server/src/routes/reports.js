@@ -21,7 +21,7 @@ function entry(row) {
 
 export default async function reportsRoutes(app) {
   app.get('/reports/overview', { preHandler: requirePermission('reports.read') }, async () => {
-    const [finance, delivered, products, ingredients, sheets, clients, promotions, preparationCosts] = await Promise.all([
+    const [finance, delivered, products, ingredients, sheets, clients, promotions, preparationCosts, acquisition] = await Promise.all([
       app.db.query(`
         SELECT id, entry_date, description, category, entry_type, amount
         FROM financial_entries
@@ -48,6 +48,17 @@ export default async function reportsRoutes(app) {
         FROM promotion_applications pa JOIN orders o ON o.id=pa.order_id
         WHERE o.status=ANY($1::text[]) AND o.source NOT LIKE '%(Teste)' GROUP BY code,name,rule_type ORDER BY SUM(discount_amount) DESC,code`,[completedStatuses]),
       loadCourseRecipeCosts(app.db),
+      app.db.query(`
+        SELECT (created_at AT TIME ZONE 'America/Sao_Paulo')::date::text AS date,
+          COALESCE(acquisition_channel, CASE WHEN source IN ('Cardápio Digital', 'Site')
+            THEN 'Sem referência' ELSE source END) AS channel,
+          COUNT(*)::int AS orders,
+          COALESCE(SUM(total) FILTER (WHERE status=ANY($1::text[])), 0) AS revenue
+        FROM orders
+        WHERE created_at >= NOW() - INTERVAL '32 days' AND status <> 'Cancelado'
+          AND source NOT IN ('Teste', 'Simulação') AND source NOT LIKE '%(Teste)'
+        GROUP BY 1,2
+      `, [completedStatuses]),
     ]);
 
     const ingredientsById = new Map(ingredients.rows.map(item => [item.id, item]));
@@ -122,6 +133,7 @@ export default async function reportsRoutes(app) {
         clients: [...rankingByKey.values()]
           .map(client => ({ ...client, ticketMedio: client.pedidos ? client.total / client.pedidos : 0 }))
           .sort((a, b) => b.total - a.total),
+        acquisition: acquisition.rows.map(row => ({ ...row, revenue: Number(row.revenue) })),
         promotionPerformance: promotions.rows.map(promotion=>({...promotion,orders:Number(promotion.orders),discount:Number(promotion.discount),promotedSales:Number(promotion.promoted_sales)})),
       },
     };
