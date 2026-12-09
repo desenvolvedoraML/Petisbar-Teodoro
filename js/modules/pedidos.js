@@ -44,6 +44,7 @@ const PedidosModule = {
       id: order.id,
       numeroPedido: order.orderNumber,
       origem: order.source,
+      canalChegada: order.acquisitionChannel,
       clienteId: order.clientId,
       clienteNome: order.clientName,
       customerPhone: order.customerPhone || '',
@@ -161,7 +162,7 @@ const PedidosModule = {
       <tr data-id="${p.id}">
         <td><strong>#${p.numeroPedido}</strong><br><small style="color:var(--color-text-muted)">${p.origem}</small>${p.agendadoPara ? `<br><span class="badge badge-gold">${new Date(p.agendadoPara).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>` : ''}</td>
         <td>${Utils.escapeHtml(p.clienteNome || '—')}${p.clienteContaId ? `<br><small class="customer-account-badge">Conta: ${Utils.escapeHtml(p.clienteEmail || 'cliente autenticado')}</small>` : ''}</td>
-        <td><span class="origem-badge">${Utils.escapeHtml(p.origem)}</span></td>
+        <td><span class="origem-badge">${Utils.escapeHtml(p.origem)}</span>${p.canalChegada && p.canalChegada !== p.origem ? `<br><small>Via ${Utils.escapeHtml(p.canalChegada)}</small>` : ''}</td>
         <td class="itens-cell" title="${Utils.escapeHtml(resumo)}">${Utils.escapeHtml(resumoCurt)}</td>
         <td><strong>${Utils.currency(p.total)}</strong><br><small style="color:var(--color-text-muted)">${Utils.escapeHtml(p.formaPagamento)}</small>${p.promocoesAplicadas?.length?`<small style="display:block;color:var(--color-gold)">${p.promocoesAplicadas.map(promo=>`${Utils.escapeHtml(promo.code)} −${Utils.currency(Number(promo.discount))}`).join('<br>')}</small>`:''}${p.cuponsAplicados?.length?`<small style="display:block;color:var(--color-gold)">${p.cuponsAplicados.map(coupon=>`${Utils.escapeHtml(coupon.code)} −${Utils.currency(Number(coupon.discount))}`).join('<br>')}</small>`:''}</td>
         <td><span class="status-pill status-pill--${slug}">${Utils.escapeHtml(p.status)}</span></td>

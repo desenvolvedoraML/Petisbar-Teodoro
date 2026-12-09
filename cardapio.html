@@ -74,6 +74,13 @@
           <label id="loyalty-row" class="loyalty-check hidden"><input id="use-loyalty" name="useLoyalty" type="checkbox" disabled> Usar saldo de fidelidade (login necessário)</label>
           <p id="coupon-status" class="coupon-status" role="status"></p>
         </div>
+        <label id="order-origin-field" class="hidden">Como conheceu o Petisbar? (opcional)
+          <select name="acquisitionChannel">
+            <option value="">Selecione um canal</option>
+            <option>Instagram</option><option>Google</option><option>WhatsApp</option>
+            <option>Facebook</option><option>TikTok</option><option>Outro canal</option>
+          </select>
+        </label>
         <label>Observações<textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: sem gelo"></textarea></label>
         <label id="adult-field" class="adult-check hidden"><input type="checkbox" name="adultConfirmed"> Confirmo que tenho 18 anos ou mais.</label>
         <input name="website" class="honey" tabindex="-1" autocomplete="off">
@@ -100,7 +107,8 @@
     </section>
   </div>
   <div id="toast" class="store-toast" role="status" aria-live="polite"></div>
-  <script src="./js/cardapio.js?v=20261209-vitrine-1"></script>
+  <script src="./js/origem-pedido.js"></script>
+  <script src="./js/cardapio.js?v=20261209-origem-1"></script>
 <script type="module" src="./js/vitrine.js"></script>
 </body>
 </html>

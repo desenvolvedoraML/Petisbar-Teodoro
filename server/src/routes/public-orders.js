@@ -26,6 +26,7 @@ const orderSchema = z.object({
   paymentMethod: z.enum(['Pix', 'Dinheiro', 'Cartão na entrega']), notes: z.string().trim().max(500).default(''),
   couponCode: z.string().trim().max(40).default(''), adultConfirmed: z.boolean().default(false), website: z.string().max(0).optional(),
   expectedTestMode: z.boolean().optional(),
+  acquisitionChannel: z.enum(['Instagram', 'Google', 'WhatsApp', 'Facebook', 'TikTok', 'Outro canal', 'Mesa QR', 'Sem referência']).optional().catch(undefined),
   useStampGift: z.literal(true).optional(),
   reorderRewardToken: z.string().regex(/^(?:[0-9a-f]{32}|demo)$/).optional(),
   idempotencyKey:z.string().uuid(), useLoyalty:z.boolean().default(false), items: z.array(itemSchema).max(30).default([]), combos:z.array(comboSchema).max(10).default([]),
@@ -193,7 +194,8 @@ export default async function publicOrderRoutes(app) {
           return reply.code(409).send({error:request.customer?.id?'reorder_reward_invalid':'reorder_reward_login_required'});
         }
       }
-      const requestHash=createHash('sha256').update(JSON.stringify(input)).digest('hex');
+      const { acquisitionChannel, ...orderIdentity } = input;
+      const requestHash=createHash('sha256').update(JSON.stringify(orderIdentity)).digest('hex');
       if(!testStockMode){
         const claimed=await client.query(`INSERT INTO public_order_idempotency(idempotency_key,request_hash) VALUES($1,$2)
           ON CONFLICT(idempotency_key) DO NOTHING RETURNING idempotency_key`,[input.idempotencyKey,requestHash]);
@@ -297,12 +299,15 @@ export default async function publicOrderRoutes(app) {
       const id=`web-${randomUUID()}`;
       const numberResult=await client.query("SELECT nextval('order_number_seq') AS number"); const orderNumber=Number(numberResult.rows[0].number);
       const source=input.tableNumber?'Mesa QR':'Cardápio Digital';
+      const arrivalChannel=input.tableNumber && (!acquisitionChannel || acquisitionChannel==='Sem referência')
+        ? 'Mesa QR'
+        : !input.tableNumber && acquisitionChannel==='Mesa QR' ? null : acquisitionChannel || null;
       const rawNotes=input.tableNumber?`Mesa ${input.tableNumber}${input.notes?` — ${input.notes}`:''}`:input.notes;
       const notes=rawNotes;
       // Todo pedido do site aguarda aceite operacional. Pagamento confirmado
       // libera o pedido para aceite, mas não inicia a produção sozinho.
       const initialStatus=input.paymentMethod==='Pix'?'Aguardando Pagamento':'Novo';
-      await client.query("INSERT INTO orders (id,order_number,source,client_name,customer_phone,status,subtotal,delivery_fee,discount,total,payment_method,notes,fulfillment_type,delivery_address,promotion_discount,coupon_discount,coupon_code,customer_account_id,table_number,client_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)",[id,orderNumber,source,input.customer.name,input.customer.phone,initialStatus,priced.subtotal,deliveryFee,discount,total,input.paymentMethod,notes,input.fulfillmentType,input.address,priced.promotionDiscount,couponDiscount,coupon?.code||null,request.customer?.id||null,input.tableNumber||null,request.customer?.client_id||null]);
+      await client.query("INSERT INTO orders (id,order_number,source,client_name,customer_phone,status,subtotal,delivery_fee,discount,total,payment_method,notes,fulfillment_type,delivery_address,promotion_discount,coupon_discount,coupon_code,customer_account_id,table_number,client_id,acquisition_channel) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)",[id,orderNumber,source,input.customer.name,input.customer.phone,initialStatus,priced.subtotal,deliveryFee,discount,total,input.paymentMethod,notes,input.fulfillmentType,input.address,priced.promotionDiscount,couponDiscount,coupon?.code||null,request.customer?.id||null,input.tableNumber||null,request.customer?.client_id||null,arrivalChannel]);
       if(reward&&!(await redeemReorderReward(client,reward,id)))return rewardError('reorder_reward_used');
       if(stampRequested)await client.query('INSERT INTO loyalty_stamp_uses(redeemed_order_id) VALUES($1)',[id]);
       const stampClaimToken=stampEligible?await registerStampOrder(client,id,request.customer?.id):null;

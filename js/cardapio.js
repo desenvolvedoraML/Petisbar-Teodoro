@@ -200,6 +200,9 @@ const Cardapio = {
     const search = document.getElementById('catalog-search');
     search.value = params.get('busca') || '';
     this.search = this.searchText(search.value);
+    if (!this.privatePreview && !this.tableNumber && typeof OrigemPedido !== 'undefined' && !OrigemPedido.channel) {
+      document.getElementById('order-origin-field')?.classList.remove('hidden');
+    }
     this.bind();
     if(this.tableNumber){document.querySelectorAll('[name="fulfillment"]').forEach(input=>input.disabled=true)}
     if(this.fulfillmentType)this.setFulfillmentMode(this.fulfillmentType);
@@ -611,6 +614,9 @@ const Cardapio = {
       payload.expectedTestMode=this.storefront?.allowOrdersWithoutStockForTesting===true;const error=this.validate(payload);
       if(error){this.toast(error);return}
       payload.idempotencyKey=this.privatePreview?crypto.randomUUID():await this.idempotencyKeyFor(payload);
+      if (!this.privatePreview && typeof OrigemPedido !== 'undefined') {
+        payload.acquisitionChannel = OrigemPedido.resolve(new FormData(form).get('acquisitionChannel'), Boolean(this.tableNumber));
+      }
       const response=await fetch(this.endpoint('/public/orders'),{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':payload.idempotencyKey},body:JSON.stringify(payload),signal:AbortSignal.timeout(15000)});
       const body=await response.json().catch(()=>({}));
       if(!response.ok){
