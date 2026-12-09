@@ -380,7 +380,72 @@ const Cardapio = {
     overlay.classList.add('open');overlay.setAttribute('aria-hidden','false');document.body.style.overflow='hidden';
     document.getElementById('customization-close')?.focus?.();
   },
-  renderCustomization(){const pending=this.pendingCustomization;if(!pending)return;const {product,config}=pending;const saved=this.productOptions.get(product.id)||{};const groups=config.groups.map(group=>{const type=group.type||'radio',available=group.options.filter(([value,label,fulfillment])=>!fulfillment||fulfillment===this.fulfillmentType);let selected=type==='checkbox'?(Array.isArray(saved[group.key])?saved[group.key]:[]):saved[group.key]||'';if(type!=='checkbox'&&!available.some(([value])=>value===selected))selected=available[0]?.[0]||'';const options=available.map(([value,label],index)=>`<label class="customization-option"><input type="${type}" name="custom-${this.escape(group.key)}" value="${this.escape(value)}" ${type==='checkbox'?(selected.includes(value)?'checked':''):(selected===value||(!selected&&index===0)?'checked':'')}><span>${this.escape(label)}</span></label>`).join('');return`<fieldset class="customization-group"><legend>${this.escape(group.label)} ${group.required?'<span class="customization-required">Obrigatório</span>':''}</legend><div class="customization-options">${options}</div></fieldset>`}).join('');document.getElementById('customization-title').textContent=product.name;document.getElementById('customization-content').innerHTML=`<div class="customization-intro">${this.photoMarkup(product.photo_url,'customization-image')}<div><strong>${this.escape(product.name)}</strong><span>${this.money(this.productUnitPrice(product))} · escolha como você prefere</span></div></div>${groups}<p class="customization-help">As opções escolhidas aparecem junto ao item no pedido.</p>`},
+  friesSizeComparison(product, group, available) {
+    if (!['p-pet001', 'p-pet002'].includes(product.id) || group.key !== 'size' || group.type === 'checkbox') return null;
+    const sizes = new Map();
+    for (const value of ['P', 'G']) {
+      const option = available.find(([size]) => size === value);
+      const weight = Number(option?.[1].match(/(\d+)\s*g\b/i)?.[1]);
+      const price = this.productUnitPrice(product, { size: value });
+      if (!(weight > 0) || !Number.isFinite(price) || price <= 0) return null;
+      sizes.set(value, { weight, price, unitPrice: Math.round(price * 10000 / weight) / 100 });
+    }
+    const small = sizes.get('P'), large = sizes.get('G');
+    if (large.weight <= small.weight) return null;
+    const extraPrice = (Math.round(large.price * 100) - Math.round(small.price * 100)) / 100;
+    return {
+      sizes,
+      largeHasLowerUnitPrice: large.unitPrice < small.unitPrice,
+      extraWeight: large.weight - small.weight,
+      extraPrice,
+    };
+  },
+
+  renderCustomization() {
+    const pending = this.pendingCustomization;
+    if (!pending) return;
+    const { product, config } = pending;
+    const saved = this.productOptions.get(product.id) || {};
+    const groups = config.groups.map(group => {
+      const type = group.type || 'radio';
+      const available = group.options.filter(([, , fulfillment]) => !fulfillment || fulfillment === this.fulfillmentType);
+      const first = available[0]?.[0] || '';
+      const selected = type === 'checkbox'
+        ? (Array.isArray(saved[group.key]) ? saved[group.key] : [])
+        : available.some(([value]) => value === saved[group.key]) ? saved[group.key] : first;
+      const comparison = this.friesSizeComparison(product, group, available);
+      const options = available.map(([value, label]) => {
+        const checked = type === 'checkbox' ? selected.includes(value) : selected === value;
+        const input = `<input type="${type}" name="custom-${this.escape(group.key)}" value="${this.escape(value)}" ${checked ? 'checked' : ''}>`;
+        const size = comparison?.sizes.get(value);
+        if (!size) return `<label class="customization-option">${input}<span>${this.escape(label)}</span></label>`;
+
+        const bestValue = value === 'G' && comparison.largeHasLowerUnitPrice;
+        const description = value === 'G' && comparison.extraPrice > 0
+          ? `<small>+${comparison.extraWeight} g por +${this.money(comparison.extraPrice)}</small>` : '';
+        return `<label class="customization-option fries-size-option${bestValue ? ' fries-size-value' : ''}">
+          ${input}
+          <span class="fries-size-copy">
+            <strong>${value} · ${size.weight} g</strong>
+            <strong>${this.money(size.price)}</strong>
+            <small>${this.money(size.unitPrice)} / 100 g</small>
+            ${description}
+            ${bestValue ? '<span class="fries-size-badge">Menor preço por 100 g</span>' : ''}
+          </span>
+        </label>`;
+      }).join('');
+      return `<fieldset class="customization-group">
+        <legend>${this.escape(group.label)} ${group.required ? '<span class="customization-required">Obrigatório</span>' : ''}</legend>
+        <div class="customization-options${comparison ? ' fries-size-options' : ''}">${options}</div>
+        ${comparison ? '<p class="customization-help fries-size-help">Preços da porção sem promoções, bebidas ou adicionais.</p>' : ''}
+      </fieldset>`;
+    }).join('');
+    document.getElementById('customization-title').textContent = product.name;
+    document.getElementById('customization-content').innerHTML = `<div class="customization-intro">
+      ${this.photoMarkup(product.photo_url, 'customization-image')}
+      <div><strong>${this.escape(product.name)}</strong><span>${this.money(this.productUnitPrice(product))} · escolha como você prefere</span></div>
+      </div>${groups}<p class="customization-help">As opções escolhidas aparecem junto ao item no pedido.</p>`;
+  },
   readCustomization(){const pending=this.pendingCustomization;if(!pending)return null;const options={};for(const group of pending.config.groups){const type=group.type||'radio';const inputs=[...document.querySelectorAll(`input[name="custom-${group.key}"]`)];const selected=inputs.filter(input=>input.checked).map(input=>input.value);if(group.required&&!selected.length){this.toast(`Escolha: ${group.label}.`);return null}if(selected.length)options[group.key]=type==='checkbox'?selected:selected[0]}return options},
   confirmCustomization(){if(this.storeClosed())return;if(this.pendingCombo){const selections=this.readComboSelection();if(!selections)return;this.combos.set(crypto.randomUUID(),{promotion:this.pendingCombo,selections});this.pendingCombo=null;this.closeCustomization();if(this.coupon)this.clearCoupon('Carrinho alterado. Aplique o cupom novamente.');this.renderCart();if(typeof document.querySelector==='function')this.refreshQuote();return}const options=this.readCustomization();if(!options)return;const product=this.pendingCustomization.product;if(!Number.isFinite(this.productUnitPrice(product,options))){this.toast('Preço indisponível. Atualize o cardápio.');return}this.change(product.id,1,options);this.closeCustomization()},
   closeCustomization(){this.pendingCustomization=null;this.pendingCombo=null;const overlay=document.getElementById('customization-overlay');overlay.classList.remove('open');overlay.setAttribute('aria-hidden','true');document.body.style.overflow='';

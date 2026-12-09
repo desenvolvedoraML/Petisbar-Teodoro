@@ -244,6 +244,33 @@ test('Batata Frita aparece uma vez e oferece P 300g e G 500g', async () => {
   assert.equal(client.stockLimit(fries), 20);
 });
 
+test('compara os tamanhos da frita e da turbinada pelo preço real por 100 g', () => {
+  const {client,element}=loadClient();
+  const plain={id:'p-pet001',name:'Batata Frita',sale_price:17.9,option_prices:{G:24.9}};
+  const loaded={id:'p-pet002',name:'Batata com Cheddar e Bacon',sale_price:27.9,
+    option_groups:[{key:'size',type:'radio',label:'Escolha o tamanho',required:true,options:[
+      {value:'P',label:'P — 400g',priceMode:'base'},
+      {value:'G',label:'G — 700g',priceMode:'replace',priceProductPrice:39.9},
+    ]}]};
+  for (const [product, extraWeight, extraPrice, pricePer100g] of [[plain,200,7,4.98],[loaded,300,12,5.7]]) {
+    const config=client.customizationConfig(product);
+    client.pendingCustomization={product,config};
+    client.renderCustomization();
+    const html=element('customization-content').innerHTML;
+    const comparison=client.friesSizeComparison(product,config.groups[0],config.groups[0].options);
+    assert.equal(comparison.extraWeight,extraWeight);
+    assert.equal(comparison.extraPrice,extraPrice);
+    assert.equal(comparison.sizes.get('G').unitPrice,pricePer100g);
+    assert.match(html,/value="P" checked/);
+    assert.match(html,/Menor preço por 100 g/);
+  }
+  const moreExpensive={...plain,option_prices:{G:35}};
+  const config=client.customizationConfig(moreExpensive);
+  client.pendingCustomization={product:moreExpensive,config};
+  client.renderCustomization();
+  assert.doesNotMatch(element('customization-content').innerHTML,/Menor preço por 100 g/);
+});
+
 test('Caipirinha aparece uma vez e aceita sabores diferentes no mesmo carrinho', async () => {
   const { client, element } = loadClient();
   client.fetchPublic = async path => path.endsWith('storefront')

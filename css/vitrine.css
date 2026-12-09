@@ -179,3 +179,16 @@ body[data-vitrine] :focus-visible { outline: 2px solid var(--v-gold); outline-of
 .catalog-photo-note { display: block; color: var(--v-muted); font-size: .76rem; }
 .vitrine-narrow > ul { line-height: 1.5; }
 .vitrine-narrow > ul li { margin-bottom: 12px; }
+
+.customization-options.fries-size-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fries-size-option { position: relative; align-items: flex-start; min-height: 100%; }
+.fries-size-option input { flex: 0 0 18px; margin-top: 2px; }
+.fries-size-copy { display: grid; gap: 4px; min-width: 0; }
+.fries-size-copy > strong { font-size: 1rem; }
+.fries-size-copy small { color: var(--muted); font-size: .75rem; }
+.fries-size-option.fries-size-value { background: #272117; border-color: #8d7445; }
+.fries-size-badge {
+  width: fit-content; margin-top: 3px; border-radius: 6px; padding: 3px 5px;
+  background: #40321e; color: #ffe2a9; font-size: .7rem; font-weight: 700;
+}
+.fries-size-help { margin-top: 8px; }
