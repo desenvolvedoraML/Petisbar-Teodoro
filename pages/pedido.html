@@ -2,14 +2,15 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <title>Acompanhar pedido — Petisbar Teodoro</title>
   <link rel="stylesheet" href="../css/cardapio.css?v=20261206-pix-1">
+<link rel="stylesheet" href="../css/vitrine.css">
 </head>
-<body>
-  <main class="store-main" style="max-width:760px">
-    <a href="../cardapio.html">← Voltar ao cardápio</a>
+<body data-vitrine="pedidos">
+  <main class="vitrine-main vitrine-narrow">
+    <a href="./minha-conta.html#account-orders">Ver meus pedidos anteriores</a>
     <h1>Acompanhar pedido</h1>
     <p>Informe o código de acompanhamento recebido após o pedido.</p>
     <form id="track-form" class="checkout-form">
@@ -27,6 +28,7 @@
       <button id="track-pix-load" type="button" class="checkout-button hidden">Mostrar Pix</button>
     </section>
   </main>
-  <script type="module" src="../js/pedido.js?v=20261206-pix-1"></script>
+  <script type="module" src="../js/pedido.js?v=20261209-vitrine-1"></script>
+<script type="module" src="../js/vitrine.js"></script>
 </body>
 </html>

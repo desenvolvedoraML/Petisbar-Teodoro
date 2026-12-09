@@ -1,9 +1,33 @@
-const api = path => `${location.origin}/api/v1${path}`;
+const origin = location.hostname?.endsWith('github.io') ? 'https://177-153-67-250.nip.io' : location.origin;
+const api = path => `${origin}/api/v1${path}`;
 const form = document.querySelector('#track-form');
 const tokenInput = document.querySelector('#track-token');
 const result = document.querySelector('#track-result');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const render = data => { result.classList.remove('hidden'); result.innerHTML = `<h2>Pedido #${esc(data.order_number)}</h2><p><strong>Status:</strong> ${esc(data.status)}</p><p><strong>Total:</strong> R$ ${Number(data.total).toFixed(2).replace('.', ',')}</p><h3>Itens</h3><ul>${data.items.map(item => `<li>${esc(Number(item.quantity).toLocaleString('pt-BR'))} × ${esc(item.name)}</li>`).join('')}</ul><h3>Histórico</h3><ol>${data.history.map(item => `<li>${esc(item.status)} — ${new Date(item.created_at).toLocaleString('pt-BR')}</li>`).join('')}</ol>`; };
+const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const dateTime = value => {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? '' : date.toLocaleString('pt-BR');
+};
+const render = data => {
+  const fulfillment = { entrega: 'Entrega', retirada: 'Retirada', mesa: 'Mesa' };
+  const facts = [
+    ['Data do pedido', dateTime(data.created_at)],
+    ['Total', currency.format(Number(data.total))],
+    ['Pagamento', data.payment_method],
+    ['Modalidade', fulfillment[data.fulfillment_type] || data.fulfillment_type],
+    ['Previsão de entrega', dateTime(data.estimated_delivery_at)],
+  ].filter(([, value]) => value);
+  const items = data.items.map(item => `<li>${esc(Number(item.quantity).toLocaleString('pt-BR'))} × ${esc(item.name)}</li>`).join('');
+  const timeline = data.history.map(item => `<li><strong>${esc(item.status)}</strong><time>${esc(dateTime(item.created_at))}</time></li>`).join('');
+  result.classList.remove('hidden');
+  result.innerHTML = `<h2>Pedido #${esc(data.order_number)}</h2>
+    <p class="vitrine-status"><strong>${esc(data.status)}</strong></p>
+    <dl class="vitrine-order-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+    <h3>Itens do pedido</h3><ul>${items}</ul>
+    <h3>Linha do tempo</h3>${timeline ? `<ol class="vitrine-timeline">${timeline}</ol>` : '<p>Nenhuma etapa disponível no histórico.</p>'}`;
+};
 const pix = Object.fromEntries(['panel','message','qr','code','code-label','copy','ticket','load'].map(key => [
   key, document.querySelector(key === 'panel' ? '#track-pix' : '#track-pix-' + key),
 ]));

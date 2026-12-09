@@ -18,7 +18,8 @@ function loadClient() {
     return elements.get(id);
   };
   const context = vm.createContext({
-    document: { addEventListener() {}, getElementById: element, querySelector(selector) { const name=selector.match(/\[name="([^"]+)"\]/)?.[1]; return fields.get(name)||null; }, querySelectorAll() { return []; } },
+    location: { origin: 'https://petisbar.example', hostname: 'petisbar.example' },
+    document: { baseURI: 'https://petisbar.example/cardapio.html', addEventListener() {}, getElementById: element, querySelector(selector) { const name=selector.match(/\[name="([^"]+)"\]/)?.[1]; return fields.get(name)||null; }, querySelectorAll() { return []; } },
     URL, URLSearchParams, Intl, Map, Set, Number, JSON, AbortSignal,
   });
   vm.runInContext(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'js', 'cardapio.js'), 'utf8'), context);
@@ -104,7 +105,7 @@ test('usa cadastro recebido do ERP sem substituir nome, foto ou disponibilidade'
   const { client, element } = loadClient();
   client.fetchPublic = async path => path.endsWith('storefront')
     ? { isOpen: true, minimumOrder: 20 }
-    : [{ id: 'p-br003', name: 'Nome do ERP', category: 'Petiscos', description: 'Descrição do ERP', sale_price: 29.9, photo_url: '../assets/products/batatas-recheadas-referencia.jpg', current_stock: 0 }];
+    : [{ id: 'p-br003', name: 'Nome do ERP', category: 'Petiscos', description: 'Descrição do ERP', sale_price: 29.9, photo_url: '/api/v1/public/products/p-br003/photo', current_stock: 0 }];
   await client.refresh();
   assert.equal(client.apiActive, true);
   assert.equal(client.categoryLabel('Petiscos'), 'Petiscos');
@@ -112,7 +113,7 @@ test('usa cadastro recebido do ERP sem substituir nome, foto ou disponibilidade'
   assert.match(element('catalog').innerHTML, /Nome do ERP/);
   assert.match(element('catalog').innerHTML, />Petiscos<\/span>/);
   assert.doesNotMatch(element('catalog').innerHTML, /BATATAS RECHEADAS/);
-  assert.match(element('catalog').innerHTML, /assets\/products\/batatas-recheadas-referencia.jpg/);
+  assert.match(element('catalog').innerHTML, /api\/v1\/public\/products\/p-br003\/photo/);
   assert.match(element('catalog').innerHTML, /Indisponível/);
   assert.match(element('catalog').innerHTML, /disabled.*aria-label="Adicionar"/);
 });
@@ -244,27 +245,22 @@ test('Caipirinha aparece uma vez e aceita sabores diferentes no mesmo carrinho',
   assert.equal(client.subtotal(), 15.9);
 });
 
-test('exibe uma imagem própria para cada um dos quatro combos', () => {
+test('combos exibem foto cadastrada de um item e omitem imagem provisória', () => {
   const { client, element } = loadClient();
-  const combos = [
-    ['combo-batata', 'COMBO-BATATA-RECHEADA', 'Combo Duas Batatas Recheadas + Refrigerante', 'combo-duas-batatas-refrigerante.jpg', 'Duas batatas recheadas em cumbucas com refrigerante'],
-    ['combo-caipirinha', 'COMBO-CAIPIRINHA-DOBRO', 'Combo Caipirinha em Dobro', 'combo-caipirinha-dobro.jpg', 'Duas caipirinhas com limão, gelo e morango'],
-    ['combo-cerveja', 'COMBO-DUPLA-CERVEJAS', 'Combo Dupla de Cervejas', 'combo-dupla-cervejas.jpg', 'Duas cervejas geladas em copos'],
-    ['combo-petisco', 'COMBO-PETISCO-BEBIDA', 'Combo Petisco + Bebida', 'combo-petisco-bebida.jpg', 'Petiscos variados acompanhados de refrigerante e água'],
+  client.products = [
+    { id: 'batata', photo_url: '/api/v1/public/products/batata/photo' },
+    { id: 'bebida', photo_url: '../assets/products/soda.jpg' },
   ];
-  client.promotions = combos.map(([id, code, name]) => ({
-    id, code, rule_type: 'combo', name, description: name,
-    combo_price: 57.76, groups: [{ name: 'Escolha', requiredQuantity: 1 }],
+  client.promotions = ['batata','bebida'].map(id => ({
+    id: 'combo-' + id, rule_type: 'combo', name: 'Combo ' + id, combo_price: 20,
+    groups: [{ name: 'Escolha', requiredQuantity: 1, products: [{ id }] }],
   }));
   client.renderPromotions();
   const html = element('combo-catalog').innerHTML;
-  assert.equal((html.match(/class="combo-image"/g) || []).length, 4);
-  for (const [, , name, file, alt] of combos) {
-    assert.ok(html.includes(`src="./assets/promotions/${file}"`));
-    assert.ok(html.includes(`alt="${alt}"`));
-    assert.ok(html.includes(name));
-  }
-  assert.equal(new Set(combos.map(([, , , file]) => file)).size, 4);
+  assert.equal((html.match(/class="combo-image"/g) || []).length, 1);
+  assert.match(html, /public\/products\/batata\/photo/);
+  assert.doesNotMatch(html, /soda.jpg/);
+  assert.match(html, /Combo bebida/);
 });
 
 test('combo de escolhas exibe desconto e calcula os mesmos centavos sem acréscimos duplicados',()=>{

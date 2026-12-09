@@ -1,13 +1,49 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="refresh" content="0; url=/cardapio.html">
-  <title>Cardápio | Petisbar Teodoro</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12110f">
+  <meta name="description" content="Conheça o Petisbar Teodoro, consulte o cardápio e acompanhe seu pedido.">
+  <title>Petisbar Teodoro | Peça online</title>
+  <link rel="stylesheet" href="./css/vitrine.css">
 </head>
-<body>
-  <p>Redirecionando para o cardápio do Petisbar Teodoro...</p>
-  <noscript><a href="/cardapio.html">Abrir cardápio</a></noscript>
+<body data-vitrine="inicio">
+  <main id="conteudo" class="vitrine-main">
+    <section class="vitrine-hero" aria-labelledby="titulo">
+      <div class="vitrine-hero-copy">
+        <p id="home-greeting" class="vitrine-kicker">PETISCOS &amp; CALDOS PREMIUM</p>
+        <h1 id="titulo">Sabor para<br>compartilhar.</h1>
+        <p>Escolha seus favoritos para entrega ou retirada.</p>
+        <p id="home-status" class="vitrine-status" role="status">Consultando funcionamento…</p>
+        <a class="vitrine-button" data-menu-link href="./cardapio.html">Ver cardápio <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="vitrine-hero-visual"><img id="home-hero-photo" src="./assets/petisbar-teodoro-logo.jpg" alt="Petisbar Teodoro" fetchpriority="high"></div>
+    </section>
+
+    <p id="home-catalog-feedback" role="status"></p>
+    <section id="home-active" class="vitrine-panel" hidden>
+      <h2>Seu pedido está em andamento</h2>
+      <p id="home-order-status"></p>
+      <a id="home-order-link" class="vitrine-button" href="./pages/pedido.html">Acompanhar pedido</a>
+    </section>
+    <section id="home-categories" class="vitrine-section" hidden>
+      <h2>Explore o cardápio</h2>
+      <div class="vitrine-chips"></div>
+    </section>
+    <section id="home-featured" class="vitrine-section" hidden>
+      <h2>Sugestões da casa</h2>
+      <div class="vitrine-cards"></div>
+    </section>
+    <section id="home-promotions" class="vitrine-section" hidden>
+      <h2>Combos e ofertas</h2>
+      <div class="vitrine-cards"></div>
+    </section>
+    <section class="vitrine-section vitrine-shortcuts" aria-label="Fidelidade e diversão">
+      <a class="vitrine-panel" href="./pages/minha-conta.html#account-stamps"><strong>Cartão de selos</strong><span>Consulte seu progresso e suas recompensas</span></a>
+      <a class="vitrine-panel" href="./pages/diversao.html"><strong>Diversão</strong><span>Jogue enquanto espera seu pedido</span></a>
+    </section>
+  </main>
+  <script type="module" src="./js/vitrine.js"></script>
 </body>
 </html>
