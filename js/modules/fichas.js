@@ -141,9 +141,12 @@ const FichasModule = {
         } else {
           this._saveStatus(produtoId, 'Salvo no VPS.', 'saved');
         }
-      }).catch(() => {
-        UI.toast('Não foi possível salvar a ficha técnica.', 'danger');
-        this._saveStatus(produtoId, 'Falha no envio. O rascunho continua neste navegador; tente salvar novamente.', 'error');
+      }).catch(error => {
+        const message = error.code === 'duplicate_component'
+          ? 'Este insumo ou preparação já está na ficha. Ajuste a quantidade na linha existente.'
+          : 'Não foi possível salvar a ficha técnica. Confira sua conexão e tente novamente.';
+        UI.toast(message, 'danger');
+        this._saveStatus(produtoId, message, 'error');
       });
       this._saveQueues.set(produtoId, pending);
     };
@@ -466,7 +469,7 @@ const FichasModule = {
         <td style="color:var(--text-muted);font-size:var(--text-sm)">
           ${ing ? `${Utils.currencyCost(ing.custoUnitario)}/${ing.unidade}` : prep?.cost?.partialUnit != null ? `${Utils.currencyCost(prep.cost.partialUnit)}/${Utils.escapeHtml(prep.outputUnit||'un')}${prep.cost.complete?'':' · parcial'}` : '—'}
         </td>
-        <td style="font-weight:600;font-size:var(--text-sm)">
+        <td data-item-cost style="font-weight:600;font-size:var(--text-sm)">
           ${custo !== null ? `${Utils.currencyCost(custo)}${prep&&!prep.cost?.complete?'*':''}` : '—'}
         </td>
         <td>
@@ -537,13 +540,25 @@ const FichasModule = {
         if (field === 'quantidade') {
           ficha.itens[idx].quantidade = parseFloat(val) || 0;
           this._persist(ficha, { debounce: true });
+          this._refreshRowCost(row, ficha.itens[idx]);
           this._refreshSummary(ficha, produto);
         } else if (field === 'unidade') {
           ficha.itens[idx].unidade = val;
           this._persist(ficha, { debounce: true });
+          this._refreshRowCost(row, ficha.itens[idx]);
           this._refreshSummary(ficha, produto);
         } else if (field === 'componentId') {
           const [kind, id] = val.split(':', 2);
+          const duplicate = id && ficha.itens.some((item, index) => index !== idx && (
+            kind === 'ingredient' ? item.ingredienteId === id : item.preparacaoId === id
+          ));
+          if (duplicate) {
+            const current = ficha.itens[idx];
+            el.value = current.ingredienteId ? `ingredient:${current.ingredienteId}`
+              : current.preparacaoId ? `preparation:${current.preparacaoId}` : '';
+            UI.toast('Este insumo ou preparação já está na ficha. Ajuste a quantidade na linha existente.', 'warning');
+            return;
+          }
           ficha.itens[idx].ingredienteId = kind === 'ingredient' ? id : '';
           ficha.itens[idx].preparacaoId = kind === 'preparation' ? id : '';
           const ing = this._ingredientes.find(i => i.id === ficha.itens[idx].ingredienteId);
@@ -555,6 +570,16 @@ const FichasModule = {
         }
       });
     });
+  },
+
+  _refreshRowCost(row, item) {
+    const ingredient = this._ingredientes.find(entry => entry.id === item.ingredienteId);
+    const preparation = this._receitasCurso.find(entry => entry.id === item.preparacaoId);
+    const source = ingredient || (preparation?.cost?.partialUnit != null
+      ? { unidade: preparation.outputUnit, custoUnitario: preparation.cost.partialUnit } : null);
+    const cost = source ? calcIngredienteCost(source, item.quantidade, item.unidade) : null;
+    const cell = row.querySelector('[data-item-cost]');
+    if (cell) cell.textContent = cost === null ? '—' : `${Utils.currencyCost(cost)}${preparation && !preparation.cost?.complete ? '*' : ''}`;
   },
 
   refreshDeliveryAllocation(percent) {
