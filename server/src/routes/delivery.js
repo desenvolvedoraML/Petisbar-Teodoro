@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requirePermission } from '../middleware/auth.js';
 import { allocateDeliveryRoutes, canTransitionDeliveryRoute, orderNumberFromBarcode } from '../domain/delivery-routing.js';
 import { transitionOrderStatus } from '../services/order-effects.js';
+import { notifyCustomerWhatsApp } from '../services/order-whatsapp-notifications.js';
 
 const fail = (code, statusCode = 409, details) => Object.assign(new Error(code), { code, statusCode, details });
 const scanSchema = z.object({ barcode: z.string().trim().min(1).max(80) });
@@ -138,16 +139,30 @@ export default async function deliveryRoutes(app) {
         await client.query('COMMIT');
         return { data: current };
       }
+      const dispatched = [];
       if (parsed.data.status === 'em_rota') {
-        const stops = await client.query(`SELECT o.id,o.status FROM delivery_route_stops drs JOIN orders o ON o.id=drs.order_id WHERE drs.route_id=$1 AND drs.status='escaneado' FOR UPDATE OF o`, [routeId.data]);
+        const stops = await client.query(`SELECT o.id,o.status,o.client_name,o.customer_phone,o.fulfillment_type FROM delivery_route_stops drs JOIN orders o ON o.id=drs.order_id WHERE drs.route_id=$1 AND drs.status='escaneado' FOR UPDATE OF o`, [routeId.data]);
         for (const stop of stops.rows) {
-          if (stop.status === 'Pronto') await transitionOrderStatus(client, { orderId: stop.id, nextStatus: 'Saiu para Entrega', userId: request.user.id, ip: request.ip });
+          if (stop.status === 'Pronto') {
+            await transitionOrderStatus(client, { orderId: stop.id, nextStatus: 'Saiu para Entrega', userId: request.user.id, ip: request.ip });
+            dispatched.push(stop);
+          }
         }
         await client.query("UPDATE delivery_route_stops SET status='em_rota' WHERE route_id=$1 AND status='escaneado'", [routeId.data]);
       }
       const updated = await client.query(`UPDATE delivery_routes SET status=$2,updated_at=now()
         WHERE id=$1 RETURNING id,status`, [routeId.data, parsed.data.status]);
       await client.query('COMMIT');
+      // Aviso "saiu pra entrega" também quando a saída é pela rota de
+      // entrega, não só pela tela de pedidos. Depois do COMMIT, sem travar.
+      for (const stop of dispatched) {
+        void notifyCustomerWhatsApp({
+          phone: stop.customer_phone,
+          status: 'Saiu para Entrega',
+          fulfillmentType: stop.fulfillment_type,
+          clientName: stop.client_name,
+        }).catch(error => request.log.error({ event: 'delivery_dispatch_whatsapp_failed', orderId: stop.id, error: error.message }, 'falha ao enviar aviso de saída no WhatsApp'));
+      }
       return { data: updated.rows[0] };
     } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
   });
