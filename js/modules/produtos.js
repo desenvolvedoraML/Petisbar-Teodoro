@@ -618,10 +618,40 @@ const ProdutosModule = {
     });
   },
 
-  _drawOptionGroups(groups){
-    const container=document.getElementById('product-option-groups');if(!container)return;
-    const products=this._items;
-    container.innerHTML=groups.map((group,index)=>`<section class="product-option-group" data-option-group><header><strong>Grupo ${index+1}</strong><button type="button" class="btn btn-secondary btn-sm" data-option-action="remove-group" data-group="${index}">Remover grupo</button></header><div class="product-option-grid"><label>Identificador<input class="form-input" data-option-key value="${Utils.escapeHtml(group.key||'')}" placeholder="tamanho"></label><label>Nome exibido<input class="form-input" data-option-label value="${Utils.escapeHtml(group.label||'')}" placeholder="Escolha o tamanho"></label><label>Seleção<select class="form-select" data-option-type><option value="radio" ${group.type!=='checkbox'?'selected':''}>Uma opção</option><option value="checkbox" ${group.type==='checkbox'?'selected':''}>Várias opções</option></select></label><label class="product-option-required"><input type="checkbox" data-option-required ${group.required?'checked':''}> Obrigatório</label></div>${(group.options||[]).map((option,optionIndex)=>`<div class="product-option-row" data-option-row><label>Valor interno<input class="form-input" data-option-value value="${Utils.escapeHtml(option.value||'')}" placeholder="G"></label><label>Nome para cliente<input class="form-input" data-option-text value="${Utils.escapeHtml(option.label||'')}" placeholder="Grande"></label><label>Preço<select class="form-select" data-option-price-mode><option value="base" ${option.priceMode==='base'?'selected':''}>Preço base</option><option value="replace" ${option.priceMode==='replace'?'selected':''}>Substituir</option><option value="add" ${option.priceMode==='add'?'selected':''}>Somar</option></select></label><label>Produto de preço<select class="form-select" data-option-product><option value="">Sem produto</option>${products.map(product=>`<option value="${Utils.escapeHtml(product.id)}" ${option.priceProductId===product.id?'selected':''}>${Utils.escapeHtml(product.nome)} · ${Utils.currency(product.precoVenda)}${product.ativo?'':' (inativo)'}</option>`).join('')}</select></label><label>Estoque<select class="form-select" data-option-stock-mode><option value="none" ${(option.stockMode||'none')==='none'?'selected':''}>Sem alteração</option><option value="replace" ${option.stockMode==='replace'?'selected':''}>Substituir item/receita</option><option value="add" ${option.stockMode==='add'?'selected':''}>Consumir junto</option></select></label><label>Disponível para<select class="form-select" data-option-fulfillment><option value="" ${!option.fulfillmentType?'selected':''}>Retirada e entrega</option><option value="retirada" ${option.fulfillmentType==='retirada'?'selected':''}>Somente retirada</option><option value="entrega" ${option.fulfillmentType==='entrega'?'selected':''}>Somente entrega</option></select></label><button type="button" class="btn btn-secondary btn-sm" data-option-action="remove-option" data-group="${index}" data-option="${optionIndex}">×</button></div>`).join('')}<button type="button" class="btn btn-secondary btn-sm" data-option-action="add-option" data-group="${index}">+ Opção</button></section>`).join('');
+  _drawOptionGroups(groups) {
+    const container = document.getElementById('product-option-groups');
+    if (!container) return;
+    const products = this._items;
+    container.innerHTML = groups.map((group, index) => `
+      <section class="product-option-group" data-option-group>
+        <header class="product-option-group__header">
+          <div><strong>${Utils.escapeHtml(group.label || 'Novo grupo')}</strong><span>${(group.options || []).length} opções</span></div>
+          <button type="button" class="btn btn-secondary btn-sm" data-option-action="remove-group" data-group="${index}">Remover grupo</button>
+        </header>
+        <div class="product-option-grid">
+          <label>Nome do grupo para o cliente<input class="form-input" data-option-label value="${Utils.escapeHtml(group.label || '')}" placeholder="Ex.: Adicionais"></label>
+          <label>O cliente pode escolher<select class="form-select" data-option-type><option value="radio" ${group.type !== 'checkbox' ? 'selected' : ''}>Uma opção</option><option value="checkbox" ${group.type === 'checkbox' ? 'selected' : ''}>Várias opções</option></select></label>
+          <label class="product-option-required"><input type="checkbox" data-option-required ${group.required ? 'checked' : ''}> Escolha obrigatória</label>
+          <details class="product-option-advanced"><summary>Identificador do grupo</summary><label>Identificador interno<input class="form-input" data-option-key value="${Utils.escapeHtml(group.key || '')}" placeholder="adicionais"></label></details>
+        </div>
+        <div class="product-option-list">
+          ${(group.options || []).map((option, optionIndex) => `
+            <article class="product-option-row" data-option-row>
+              <header class="product-option-row__header"><strong>${Utils.escapeHtml(option.label || 'Nova opção')}</strong><button type="button" class="product-option-remove" data-option-action="remove-option" data-group="${index}" data-option="${optionIndex}">Remover opção</button></header>
+              <div class="product-option-row__main">
+                <label>Nome para o cliente<input class="form-input" data-option-text value="${Utils.escapeHtml(option.label || '')}" placeholder="Ex.: Bacon"></label>
+                <label>Como cobrar<select class="form-select" data-option-price-mode><option value="base" ${option.priceMode === 'base' ? 'selected' : ''}>Incluído no preço</option><option value="add" ${option.priceMode === 'add' ? 'selected' : ''}>Somar ao preço</option><option value="replace" ${option.priceMode === 'replace' ? 'selected' : ''}>Substituir preço</option></select></label>
+                <label>Produto que define o preço<select class="form-select" data-option-product><option value="">Sem produto</option>${products.map(product => `<option value="${Utils.escapeHtml(product.id)}" ${option.priceProductId === product.id ? 'selected' : ''}>${Utils.escapeHtml(product.nome)} · ${Utils.currency(product.precoVenda)}${product.ativo ? '' : ' (inativo)'}</option>`).join('')}</select></label>
+              </div>
+              <details class="product-option-advanced"><summary>Estoque, disponibilidade e identificador</summary><div class="product-option-row__advanced">
+                <label>Identificador interno<input class="form-input" data-option-value value="${Utils.escapeHtml(option.value || '')}" placeholder="bacon"></label>
+                <label>Estoque<select class="form-select" data-option-stock-mode><option value="none" ${(option.stockMode || 'none') === 'none' ? 'selected' : ''}>Sem alteração</option><option value="replace" ${option.stockMode === 'replace' ? 'selected' : ''}>Substituir item/receita</option><option value="add" ${option.stockMode === 'add' ? 'selected' : ''}>Consumir junto</option></select></label>
+                <label>Disponível para<select class="form-select" data-option-fulfillment><option value="" ${!option.fulfillmentType ? 'selected' : ''}>Retirada e entrega</option><option value="retirada" ${option.fulfillmentType === 'retirada' ? 'selected' : ''}>Somente retirada</option><option value="entrega" ${option.fulfillmentType === 'entrega' ? 'selected' : ''}>Somente entrega</option></select></label>
+              </div></details>
+            </article>`).join('')}
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" data-option-action="add-option" data-group="${index}">+ Adicionar opção</button>
+      </section>`).join('');
   },
 
   async _submitForm(editing, original) {
