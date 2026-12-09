@@ -627,3 +627,21 @@ button.ficha-produto-item { width:100%; color:inherit; font:inherit; text-align:
   .ficha-summary { grid-template-columns: 1fr 1fr; }
   .catalog-stat { padding: var(--sp-3); }
 }
+
+/* Edição de produto */
+#form-produto { display: flex; flex-direction: column; gap: 14px; }
+#form-produto .form-group { margin: 0; }
+.product-form__section-title { margin: 12px 0 0; color: var(--text-primary); font-size: 15px; font-weight: 700; }
+.product-form__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.product-form__channel { padding: 16px; background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
+.product-form__channel .product-form__section-title { margin: 0 0 12px; }
+.product-form__hint { display: block; margin: 8px 0 12px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
+.product-price-guide { margin-top: 12px; padding: 16px; background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
+.product-price-guide__title { color: var(--text-primary); font-size: 14px; }
+.product-price-guide__details { display: grid; gap: 8px; margin-top: 12px; font-size: 13px; }
+.product-price-guide__details div { display: flex; justify-content: space-between; gap: 12px; color: var(--text-secondary); }
+.product-price-guide__details strong { color: var(--text-primary); }
+.product-price-guide__suggestion { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-default); color: var(--color-gold); font-weight: 700; font-size: 14px; }
+.product-price-guide__note { margin: 12px 0 0; color: var(--text-secondary); font-size: 13px; }
+#product-usage { margin-top: 12px; padding: 16px; border: 1px solid var(--border-default); border-radius: var(--radius-md); color: var(--text-secondary); }
+@media (max-width: 640px) { .product-form__grid { grid-template-columns: 1fr; } }

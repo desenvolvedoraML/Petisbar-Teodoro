@@ -306,8 +306,8 @@ const ProdutosModule = {
       body: `
         <form id="form-produto" autocomplete="off">
           <input type="hidden" name="id" value="${item?.id || ''}">
-          ${editing&&this._serverMode?'<section class="card" id="product-usage" aria-live="polite" style="margin-bottom:20px"><strong>Onde este produto é usado</strong><p>Consultando vínculos…</p></section>':''}
 
+          <h3 class="product-form__section-title">Dados do produto</h3>
           <div class="form-group">
             <label class="form-label">Nome *</label>
             <input class="form-input" name="nome" required placeholder="ex: Caipirinha de Limão 500ml"
@@ -326,22 +326,13 @@ const ProdutosModule = {
             </div>
           </div>
 
-          <div style="padding:var(--sp-3);border:1px solid var(--border-color);border-radius:var(--radius-md);margin-bottom:var(--sp-3)">
+          <h3 class="product-form__section-title">Preço e preparo</h3>
+          <div class="product-form__grid">
             <div class="form-group">
-              <label class="form-label">Preço no iFood — Plano Entrega (R$)</label>
-              <input class="form-input" name="precoIfood" type="number" step="0.01" min="0.01"
-                value="${item?.precoIfood ?? ''}">
-              <small id="ifood-price-hint" style="color:var(--text-muted)">A sugestão acompanha o preço de venda. Edite este campo para definir um preço manual; mensalidade não incluída.</small>
-            </div>
-            <label style="display:flex;align-items:center;gap:var(--sp-2);cursor:pointer"><input type="checkbox" name="ativoIfood" value="true" ${item?.ativoIfood ? 'checked' : ''}><span class="form-label" style="margin:0">Disponível no iFood após ativar a integração</span></label>
-          </div>
-
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3)">
-            <div class="form-group">
-              <label class="form-label">Preço de Venda (R$) *</label>
+              <label class="form-label">Preço de venda do cardápio (R$) *</label>
               <input class="form-input" name="precoVenda" type="number" step="0.01" min="0.01"
                 required placeholder="0,00" value="${item?.precoVenda ?? ''}">
-              <div id="menu-price-guidance" aria-live="polite" style="margin-top:8px;padding:10px;border:1px solid var(--border-color);border-radius:var(--radius-md);color:var(--text-muted);font-size:var(--text-xs)"></div>
+              <div id="menu-price-guidance" class="product-price-guide" aria-live="polite"></div>
             </div>
             <div class="form-group">
               <label class="form-label">Tempo de Preparo (min)</label>
@@ -370,6 +361,18 @@ const ProdutosModule = {
               placeholder="Descrição curta para o cardápio...">${Utils.escapeHtml(item?.descricao || '')}</textarea>
           </div>
 
+          <div class="product-form__channel">
+            <h3 class="product-form__section-title">iFood</h3>
+            <div class="form-group">
+              <label class="form-label">Preço no iFood — Plano Entrega (R$)</label>
+              <input class="form-input" name="precoIfood" type="number" step="0.01" min="0.01"
+                value="${item?.precoIfood ?? ''}">
+              <small id="ifood-price-hint" class="product-form__hint">A sugestão acompanha o preço de venda. Edite este campo para definir um preço manual; mensalidade não incluída.</small>
+            </div>
+            <label style="display:flex;align-items:center;gap:var(--sp-2);cursor:pointer"><input type="checkbox" name="ativoIfood" value="true" ${item?.ativoIfood ? 'checked' : ''}><span class="form-label" style="margin:0">Disponível no iFood após ativar a integração</span></label>
+          </div>
+
+          <h3 class="product-form__section-title">Imagem e opções</h3>
           <div class="form-group">
             <label class="form-label" for="product-photo-file">Imagem do produto</label>
             <div class="product-photo-editor">
@@ -392,6 +395,7 @@ const ProdutosModule = {
               <span class="form-label" style="margin:0">Produto ativo no cardápio</span>
             </label>
           </div>
+          ${editing&&this._serverMode?'<section class="card" id="product-usage" aria-live="polite" style="margin-bottom:20px"><strong>Onde este produto é usado</strong><p>Consultando vínculos…</p></section>':''}
         </form>
       `,
       confirmLabel: editing ? 'Salvar' : 'Cadastrar',
@@ -432,23 +436,56 @@ const ProdutosModule = {
     const cost = this.getCusto(item?.id) ?? item?.custoCompra ?? null;
     const suggestedPrice = cost !== null ? Utils.menuPriceForMargin(cost, targetMargin, allocationPercent + paymentFeePercent) : null;
     guidance.replaceChildren();
+    const title = document.createElement('strong');
+    title.className = 'product-price-guide__title';
+    title.textContent = 'Composição do preço';
+    guidance.append(title);
+
+    const details = document.createElement('div');
+    details.className = 'product-price-guide__details';
+    const entries = [
+      ['Custo técnico', cost === null ? 'Ficha incompleta' : Utils.currency(cost)],
+      ['Margem alvo', `${targetMargin}%`],
+      ['Rateio de entrega', `${allocationPercent}%`],
+      ['Taxa de pagamento', `${paymentFeePercent.toLocaleString('pt-BR')}%`],
+    ];
+    for (const [label, value] of entries) {
+      const row = document.createElement('div');
+      const name = document.createElement('span');
+      const amount = document.createElement('strong');
+      name.textContent = label;
+      amount.textContent = value;
+      row.append(name, amount);
+      details.append(row);
+    }
+    guidance.append(details);
+
     if (suggestedPrice === null) {
-      guidance.textContent = `Rateio de entrega: ${allocationPercent}%. O preço comum vale para retirada e entrega; o preço do iFood é separado. Complete a ficha para calcular uma sugestão.`;
+      const message = document.createElement('p');
+      message.className = 'product-price-guide__note';
+      message.textContent = 'Complete a ficha técnica e revise a margem para calcular uma sugestão.';
+      guidance.append(message);
       return;
     }
-    guidance.append(document.createTextNode(`Custo técnico ${Utils.currency(cost)} · margem alvo ${targetMargin}% · taxa estimada de pagamento ${paymentFeePercent}% · rateio estimado ${allocationPercent}% (${Utils.currency(Utils.deliveryAllocationCost(suggestedPrice, allocationPercent))} na sugestão). Preço comum para retirada e entrega; iFood separado. `));
+
+    const suggestion = document.createElement('div');
+    suggestion.className = 'product-price-guide__suggestion';
+    const label = document.createElement('span');
+    label.textContent = `Preço sugerido ${Utils.currency(suggestedPrice)}`;
+    suggestion.append(label);
     if (Math.abs(Number(saleInput.value) - suggestedPrice) > 0.001) {
       const button = document.createElement('button');
-      button.type = 'button'; button.className = 'btn btn-secondary btn-sm'; button.textContent = `Usar sugestão ${Utils.currency(suggestedPrice)}`;
+      button.type = 'button';
+      button.className = 'btn btn-secondary btn-sm';
+      button.textContent = 'Usar sugestão';
       button.addEventListener('click', () => {
         saleInput.value = suggestedPrice.toFixed(2);
         saleInput.dispatchEvent(new Event('input', { bubbles: true }));
         saleInput.dispatchEvent(new Event('change', { bubbles: true }));
       });
-      guidance.append(button);
-    } else {
-      guidance.append(document.createTextNode(`Preço atual de ${Utils.currency(suggestedPrice)} já corresponde à sugestão.`));
+      suggestion.append(button);
     }
+    guidance.append(suggestion);
   },
 
   async _loadProductUsage(id){
