@@ -77,7 +77,7 @@ if (page && !privatePreview) {
   const bar = node('div', '', 'vitrine-bar');
   const brand = link('index.html', '', 'vitrine-brand');
   const logo = node('img');
-  logo.src = new URL('assets/petisbar-teodoro-logo.jpg', root);
+  logo.src = new URL('assets/petisbar-teodoro-logo.png', root);
   logo.alt = 'Petisbar Teodoro';
   logo.width = 52;
   logo.height = 52;
