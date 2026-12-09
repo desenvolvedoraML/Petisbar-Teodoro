@@ -118,6 +118,27 @@ test('usa cadastro recebido do ERP sem substituir nome, foto ou disponibilidade'
   assert.match(element('catalog').innerHTML, /disabled.*aria-label="Adicionar"/);
 });
 
+test('loja fechada mantém os preços com ou sem estoque e impede pedidos', async () => {
+  const { client, element } = loadClient();
+  client.fetchPublic = async path => {
+    if (path.endsWith('storefront')) return { isOpen: false, closedReason: 'manually_closed' };
+    if (path.endsWith('catalog')) return [
+      { id: 'petisco', name: 'Petisco', category: 'Petiscos', sale_price: 29.9, current_stock: 0 },
+      { id: 'suco', name: 'Suco', category: 'Bebidas', sale_price: 15.5, current_stock: 3 },
+    ];
+    return [];
+  };
+  await client.refresh();
+  const html = element('catalog').innerHTML;
+  assert.match(html, /R\$\s*29,90/);
+  assert.match(html, /R\$\s*15,50/);
+  assert.doesNotMatch(html, /Indisponível|data-action="inc"/);
+  assert.match(element('service-notice').textContent, /Estamos fechados/);
+  assert.equal(client.validate({}), 'A loja está fechada no momento.');
+  client.beginAdd('suco');
+  assert.equal(client.cart.size, 0);
+});
+
 test('ordena e agrupa as categorias públicas conforme a ordem do cardápio', () => {
   const { client } = loadClient();
   client.products = [
