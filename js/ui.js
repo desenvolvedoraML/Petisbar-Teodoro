@@ -76,6 +76,68 @@ const UI = {
     });
   },
 
+  initFunctionSearch() {
+    const form = document.getElementById('header-search');
+    const links = document.querySelectorAll('.sidebar-nav a.nav-item[href]');
+    if (!form || !links.length) return;
+
+    const input = form.querySelector('input');
+    const results = form.querySelector('.header-search__results');
+    const status = results.querySelector('[role="status"]');
+    const list = results.querySelector('ul');
+    const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+    const entries = Array.from(links, link => {
+      const label = link.title || link.textContent.trim();
+      return { label, href: link.href, searchText: normalize(label) };
+    });
+
+    const render = () => {
+      const query = normalize(input.value.trim());
+      results.hidden = !query;
+      list.replaceChildren();
+      if (!query) {
+        status.textContent = '';
+        return;
+      }
+
+      const terms = query.split(/\s+/);
+      const matches = entries.filter(entry => terms.every(term => entry.searchText.includes(term)));
+      for (const { label, href } of matches) {
+        const item = document.createElement('li');
+        const link = document.createElement('a');
+        link.textContent = label;
+        link.href = href;
+        item.append(link);
+        list.append(item);
+      }
+      status.textContent = matches.length ? '' : 'Nenhuma função encontrada.';
+    };
+
+    input.addEventListener('input', render);
+    input.addEventListener('focus', render);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (!results.hidden) list.querySelector('a')?.click();
+    });
+    form.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !results.hidden) {
+        event.preventDefault();
+        input.focus();
+        results.hidden = true;
+      }
+      if (event.key === 'ArrowDown' && event.target === input && !results.hidden) {
+        const firstLink = list.querySelector('a');
+        if (!firstLink) return;
+        event.preventDefault();
+        firstLink.focus();
+      }
+    });
+    form.addEventListener('focusout', event => {
+      if (!form.contains(event.relatedTarget)) results.hidden = true;
+    });
+    form.hidden = false;
+  },
+
   setHeaderTitle(title) {
     const el = document.getElementById('header-title');
     if (el) el.textContent = title;

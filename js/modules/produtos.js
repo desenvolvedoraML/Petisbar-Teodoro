@@ -193,8 +193,9 @@ const ProdutosModule = {
       const custo  = this.getCusto(p.id);
       const deliveryPercent = this._deliveryAllocationPercent ?? Utils.deliveryAllocationPercent(Stores.config.get());
       const deliveryAllocation = Utils.deliveryAllocationCost(p.precoVenda || 0, deliveryPercent);
+      const paymentFee = Utils.deliveryAllocationCost(p.precoVenda || 0, Utils.paymentFeePercent(Stores.config.get()));
       const margem = (custo !== null && p.precoVenda)
-        ? Math.round(((p.precoVenda - custo - deliveryAllocation) / p.precoVenda) * 100)
+        ? Math.round(((p.precoVenda - custo - deliveryAllocation - paymentFee) / p.precoVenda) * 100)
         : null;
       const margemIfood = (custo !== null && p.precoIfood)
         ? Math.round(((p.precoIfood * (1 - this._ifoodFeePercent / 100) - custo) / p.precoIfood) * 100)
@@ -236,7 +237,7 @@ const ProdutosModule = {
           <td style="font-weight:600">${Utils.currency(p.precoVenda)}</td>
           <td><strong>${p.precoIfood == null ? '—' : Utils.currency(p.precoIfood)}</strong><div style="font-size:var(--text-xs);color:var(--text-muted)">${p.ativoIfood ? 'Ativo' : 'Aguardando integração'}</div></td>
           <td>${custoStr}</td>
-          <td title="Margem após custo técnico e rateio estimado de entrega (${deliveryPercent}%). Não inclui taxas de pagamento, tributos ou custos fixos.">${margemStr}</td>
+          <td title="Margem após custo técnico e rateio estimado de entrega (${deliveryPercent}%). Inclui taxa estimada de pagamento (${Utils.paymentFeePercent(Stores.config.get())}%). Não inclui tributos ou custos fixos.">${margemStr}</td>
           <td title="Preço iFood menos ${this._ifoodFeePercent}% de taxas e o custo do produto">${margemIfoodStr}</td>
           <td style="color:var(--text-muted);text-align:center">${estoqueStr}</td>
           <td style="color:var(--text-muted)">${p.tempoPreparo ? p.tempoPreparo + ' min' : '—'}</td>
@@ -426,15 +427,16 @@ const ProdutosModule = {
     if (!saleInput || !guidance) return;
     const settings = Stores.config.get();
     const allocationPercent = this._deliveryAllocationPercent ?? Utils.deliveryAllocationPercent(settings);
+    const paymentFeePercent = Utils.paymentFeePercent(settings);
     const targetMargin = Number(settings.metas?.margemMeta ?? 60);
     const cost = this.getCusto(item?.id) ?? item?.custoCompra ?? null;
-    const suggestedPrice = cost !== null ? Utils.menuPriceForMargin(cost, targetMargin, allocationPercent) : null;
+    const suggestedPrice = cost !== null ? Utils.menuPriceForMargin(cost, targetMargin, allocationPercent + paymentFeePercent) : null;
     guidance.replaceChildren();
     if (suggestedPrice === null) {
       guidance.textContent = `Rateio de entrega: ${allocationPercent}%. O preço comum vale para retirada e entrega; o preço do iFood é separado. Complete a ficha para calcular uma sugestão.`;
       return;
     }
-    guidance.append(document.createTextNode(`Custo técnico ${Utils.currency(cost)} · margem alvo ${targetMargin}% · rateio estimado ${allocationPercent}% (${Utils.currency(Utils.deliveryAllocationCost(suggestedPrice, allocationPercent))} na sugestão). Preço comum para retirada e entrega; iFood separado. `));
+    guidance.append(document.createTextNode(`Custo técnico ${Utils.currency(cost)} · margem alvo ${targetMargin}% · taxa estimada de pagamento ${paymentFeePercent}% · rateio estimado ${allocationPercent}% (${Utils.currency(Utils.deliveryAllocationCost(suggestedPrice, allocationPercent))} na sugestão). Preço comum para retirada e entrega; iFood separado. `));
     if (Math.abs(Number(saleInput.value) - suggestedPrice) > 0.001) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'btn btn-secondary btn-sm'; button.textContent = `Usar sugestão ${Utils.currency(suggestedPrice)}`;

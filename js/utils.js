@@ -42,6 +42,13 @@ const Utils = {
     return this.deliveryAllocationEstimate(settings) ?? 0;
   },
 
+  paymentFeePercent(settings = {}) {
+    const value = settings['pricing.paymentFeePercent'];
+    if (value === null || value === undefined || value === '') return 4.91;
+    const percent = Number(value);
+    return Number.isFinite(percent) && percent >= 0 && percent < 100 ? percent : 4.91;
+  },
+
   deliveryAllocationCost(salePrice, percent) {
     return Math.round((Number(salePrice) * Number(percent) / 100 + Number.EPSILON) * 100) / 100;
   },

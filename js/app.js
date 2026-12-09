@@ -43,6 +43,7 @@ const App = {
     UI.setHeaderDate();
     API.bindSessionControls(user);
     UI.initResponsiveNavigation();
+    UI.initFunctionSearch();
 
     // Run page-specific module
     if (Modules[page]) {

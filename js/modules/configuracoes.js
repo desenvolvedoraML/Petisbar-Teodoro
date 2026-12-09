@@ -291,6 +291,11 @@ const ConfiguracoesModule = {
             <small style="display:block;color:var(--text-muted);font-size:var(--text-xs);margin-top:8px">Estimativa inicial: média simples dos custos por zona (${averageCostLabel}) ÷ pedido mínimo (${Utils.currency(minimumOrder)}) × 50% de vendas em entrega. ${estimatedAllocation == null ? 'Preencha custos estimados nas zonas para calcular uma sugestão.' : `Sugestão inicial: ${estimatedAllocation}%.`} ${savedAllocation == null ? 'É uma hipótese provisória sem histórico; confirme e salve o percentual.' : 'Percentual salvo; revise quando houver dados reais.'}</small>
             <small style="display:block;color:var(--text-muted);font-size:var(--text-xs);margin-top:8px">Entra apenas no cálculo do preço sugerido do cardápio, igual para retirada e entrega. Não aparece como taxa no checkout e não altera diretamente preços já cadastrados. O preço do iFood continua separado.</small>
           </div>
+          <div class="form-group" style="margin-bottom:var(--sp-5)">
+            <label class="form-label" for="cfg-taxa-pagamento">Taxa estimada de pagamento no preço comum (%)</label>
+            <input type="number" class="form-input" id="cfg-taxa-pagamento" value="${Utils.paymentFeePercent(cfg)}" min="0" max="99.99" step="0.01" required style="max-width:180px">
+            <small style="display:block;color:var(--text-muted);margin-top:8px">Taxa provisória de 4,91%. Ajuste conforme as condições contratadas. Usada na sugestão de preço e na margem do preço comum.</small>
+          </div>
           <div class="form-group">
             <label class="form-label">Referência de custo padrão (uso interno, R$)</label>
             <input type="number" class="form-input" id="cfg-frete-padrao" value="${f.padrao ?? ''}" min="0" step="0.50" style="max-width:160px">
@@ -330,11 +335,14 @@ const ConfiguracoesModule = {
     const defaultValue = document.getElementById('cfg-frete-padrao')?.value?.trim();
     const rateioValue = document.getElementById('cfg-rateio-entrega')?.value?.trim();
     const deliveryAllocationPercent = Number(rateioValue);
+    const paymentFeeValue = document.getElementById('cfg-taxa-pagamento')?.value?.trim();
+    const paymentFeePercent = Number(paymentFeeValue);
     const deliveryZones = { defaultFee: defaultValue === '' ? null : parseFloat(defaultValue), zones: zonas };
     cfg.frete = { padrao: deliveryZones.defaultFee, zonas };
     if (zonas.some(z=>!/^\d{1,8}$/.test(z.prefixo)||!Number.isFinite(z.valor)||z.valor<0)) throw new Error('Revise os prefixos e valores das zonas.');
     if (rateioValue === '' || !Number.isFinite(deliveryAllocationPercent) || deliveryAllocationPercent < 0 || deliveryAllocationPercent > 90) throw new Error('Informe um rateio de entrega entre 0% e 90%.');
-    await this._persist({...cfg,'storefront.deliveryZones':deliveryZones,'pricing.deliveryAllocationPercent':deliveryAllocationPercent});
+    if (!paymentFeeValue || !Number.isFinite(paymentFeePercent) || paymentFeePercent < 0 || paymentFeePercent >= 100) throw new Error('Informe uma taxa de pagamento entre 0% e 99,99%.');
+    await this._persist({...cfg,'storefront.deliveryZones':deliveryZones,'pricing.deliveryAllocationPercent':deliveryAllocationPercent,'pricing.paymentFeePercent':paymentFeePercent});
     UI.toast('Custos de entrega e rateio salvos.', 'success');
   },
 

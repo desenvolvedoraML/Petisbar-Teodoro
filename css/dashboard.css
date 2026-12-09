@@ -3,15 +3,20 @@
    ============================================================ */
 
 /* ── Header ──────────────────────────────────────────────────── */
-.app-header {
+#header-slot {
   grid-area: header;
+  position: relative;
+  z-index: var(--z-header);
+}
+
+.app-header {
+  min-height: var(--header-height);
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-default);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--sp-6);
-  z-index: var(--z-header);
   flex-shrink: 0;
 }
 
@@ -37,6 +42,69 @@
   font-size: var(--text-sm);
   color: var(--text-muted);
   font-weight: 500;
+}
+
+.header-search {
+  position: relative;
+  width: clamp(8rem, 30vw, 17rem);
+}
+
+.header-search input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--sp-3);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: var(--text-sm);
+  color-scheme: dark;
+}
+
+.header-search input::placeholder {
+  color: var(--text-secondary);
+}
+
+.header-search input:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 1px;
+}
+
+.header-search__results {
+  position: absolute;
+  z-index: var(--z-header);
+  inset: calc(100% + var(--sp-2)) 0 auto auto;
+  width: max(100%, min(14rem, calc(100vw - var(--sp-6))));
+  max-height: min(22rem, 60vh);
+  overflow: auto;
+  padding: var(--sp-1);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+}
+
+.header-search__links {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.header-search__links a,
+.header-search__status {
+  display: block;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--text-sm);
+}
+
+.header-search__status:empty {
+  padding: 0;
+}
+
+.header-search__links a:hover,
+.header-search__links a:focus-visible {
+  color: var(--color-gold);
+  background: var(--bg-raised);
 }
 
 /* ── Main Content Area ───────────────────────────────────────── */
@@ -455,7 +523,7 @@
 }
 
 @media (max-width: 768px) {
-  .app-header { padding: 0 var(--sp-3); min-width: 0; }
+  .app-header { padding: 0 var(--sp-3); min-width: 0; gap: var(--sp-2); }
   .header-left { min-width: 0; gap: var(--sp-3); }
   .header-title {
     font-size: var(--text-xl); overflow: hidden;

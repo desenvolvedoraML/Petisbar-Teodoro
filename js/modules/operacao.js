@@ -29,13 +29,9 @@ const OperacaoModule = {
     const orders = this._orders();
     const today = this._today();
     const openCash = Stores.caixa.get().find(session => !session.fechadoEm);
-    const tables = Stores.mesas.get();
-    const scheduled = orders.filter(order => order.agendadoPara && !['Entregue', 'Cancelado'].includes(order.status));
     const deliveries = orders.filter(order => order.status === 'Saiu para Entrega').length;
     document.getElementById('operation-summary').innerHTML = [
       ['Caixa', openCash ? 'Aberto' : 'Fechado', openCash ? `desde ${new Date(openCash.abertoEm).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}` : 'abra antes de vender'],
-      ['Mesas ocupadas', tables.filter(table => table.status === 'ocupada').length, `${tables.length} cadastradas`],
-      ['Agendados', scheduled.length, 'aguardando horário'],
       ['Em entrega', deliveries, `${orders.filter(order => order.dataCriacao?.startsWith(today)).length} pedidos hoje`],
     ].map(([label,value,sub]) => `<article class="operation-card"><span>${label}</span><strong>${value}</strong><small>${sub}</small></article>`).join('');
   },

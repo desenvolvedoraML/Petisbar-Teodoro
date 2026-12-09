@@ -9,5 +9,12 @@
   </div>
   <div class="header-right">
     <span class="header-date" id="header-date"></span>
+    <form class="header-search" id="header-search" role="search" aria-label="Funções do ERP" hidden>
+      <input type="search" id="header-search-input" aria-label="Buscar funções" placeholder="Buscar funções…" autocomplete="off" aria-controls="header-search-results">
+      <div class="header-search__results" id="header-search-results" hidden>
+        <p class="header-search__status" role="status"></p>
+        <ul class="header-search__links"></ul>
+      </div>
+    </form>
   </div>
 </header>

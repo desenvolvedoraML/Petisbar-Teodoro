@@ -327,7 +327,9 @@ const FichasModule = {
     const preco  = produto.precoVenda || 0;
     const deliveryPercent = this._deliveryAllocationPercent;
     const deliveryAllocation = Utils.deliveryAllocationCost(preco, deliveryPercent);
-    const lucro  = custoCompleto ? preco - custo - deliveryAllocation : null;
+    const paymentFeePercent = Utils.paymentFeePercent(Stores.config.get());
+    const paymentFee = Utils.deliveryAllocationCost(preco, paymentFeePercent);
+    const lucro  = custoCompleto ? preco - custo - deliveryAllocation - paymentFee : null;
     const margem = custoCompleto && preco ? Math.round((lucro / preco) * 100) : null;
     const cmvPct = custoCompleto && preco ? Math.round((custo / preco) * 100) : null;
     const cmvW   = cmvPct === null ? 0 : Math.min(100, cmvPct);
@@ -393,11 +395,15 @@ const FichasModule = {
           <span class="ficha-summary__value" id="fs-delivery-cost">${Utils.currency(deliveryAllocation)}</span>
         </div>
         <div>
-          <span class="ficha-summary__label">Lucro após rateio</span>
+          <span class="ficha-summary__label" id="fs-payment-fee-label">Taxa estimada de pagamento (${paymentFeePercent}%)</span>
+          <span class="ficha-summary__value" id="fs-payment-fee">${Utils.currency(paymentFee)}</span>
+        </div>
+        <div>
+          <span class="ficha-summary__label">Resultado após rateio e taxa</span>
           <span class="ficha-summary__value ${lucro === null ? '' : lucro < 0 ? 'ficha-summary__value--danger' : 'ficha-summary__value--success'}" id="fs-lucro">${lucro === null ? '—' : Utils.currency(lucro)}</span>
         </div>
         <div>
-          <span class="ficha-summary__label">Margem após rateio</span>
+          <span class="ficha-summary__label">Margem após rateio e taxa</span>
           <span class="ficha-summary__value ${margem === null ? '' : margem < 0 ? 'ficha-summary__value--danger' : 'ficha-summary__value--success'}" id="fs-margem">${margem === null ? '—' : `${margem}%`}</span>
         </div>
       </div>
@@ -565,7 +571,9 @@ const FichasModule = {
     const preco  = produto.precoVenda || 0;
     const deliveryPercent = this._deliveryAllocationPercent;
     const deliveryAllocation = Utils.deliveryAllocationCost(preco, deliveryPercent);
-    const lucro  = custoCompleto ? preco - custo - deliveryAllocation : null;
+    const paymentFeePercent = Utils.paymentFeePercent(Stores.config.get());
+    const paymentFee = Utils.deliveryAllocationCost(preco, paymentFeePercent);
+    const lucro  = custoCompleto ? preco - custo - deliveryAllocation - paymentFee : null;
     const margem = custoCompleto && preco ? Math.round((lucro / preco) * 100) : null;
     const cmvPct = custoCompleto && preco ? Math.round((custo / preco) * 100) : null;
     const cmvW   = cmvPct === null ? 0 : Math.min(100, cmvPct);
@@ -584,6 +592,8 @@ const FichasModule = {
     const allocationValue = document.querySelector('#ficha-editor #fs-delivery-cost');
     if (allocationLabel) allocationLabel.textContent = `Rateio de entrega (${deliveryPercent}%)`;
     if (allocationValue) allocationValue.textContent = Utils.currency(deliveryAllocation);
+    if ($('fs-payment-fee-label')) $('fs-payment-fee-label').textContent = `Taxa estimada de pagamento (${paymentFeePercent}%)`;
+    if ($('fs-payment-fee')) $('fs-payment-fee').textContent = Utils.currency(paymentFee);
     const costLabel = document.querySelector('#ficha-editor .ficha-summary__label');
     if (costLabel) costLabel.textContent = custoCompleto ? 'Custo (Ficha)' : 'Custo parcial';
     if ($('fs-lucro'))  { $('fs-lucro').textContent  = custoCompleto ? Utils.currency(lucro) : '—';  setCls($('fs-lucro'),  'ficha-summary__value', !custoCompleto ? '' : lucro  < 0 ? 'ficha-summary__value--danger' : 'ficha-summary__value--success'); }
