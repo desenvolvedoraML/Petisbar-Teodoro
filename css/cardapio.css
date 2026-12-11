@@ -75,3 +75,13 @@
 .track-pix input { min-width: 0; width: 100%; padding: 8px; }
 .track-pix a { display: inline-block; margin: 8px 0; }
 .track-pix :is(#track-pix-load, #track-pix-copy) { min-height: 44px; }
+
+/* Pré-estreia: banner + lista de espera */
+.prelaunch-banner{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;margin:0 0 20px;padding:20px 22px;border:1px solid rgba(212,173,79,.45);border-radius:16px;background:linear-gradient(135deg,rgba(212,173,79,.14),rgba(212,173,79,.04));font-family:Montserrat,sans-serif}
+.prelaunch-copy{min-width:min(100%,320px);flex:1}
+.prelaunch-eyebrow{display:block;color:#d4ad4f;font-size:12px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
+.prelaunch-banner h2{font-family:'Bebas Neue',sans-serif;font-size:clamp(30px,5vw,44px);line-height:1;letter-spacing:.03em;margin:6px 0 8px;color:#f7f4ec}
+.prelaunch-banner p{margin:0;color:#c8bdab;font-size:15px;max-width:62ch}
+.prelaunch-cta{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:12px 20px;border-radius:12px;background:#d4ad4f;color:#111!important;font-weight:800;text-decoration:none;text-align:center}
+.prelaunch-cta:hover{background:#f0cf77}
+@media(max-width:640px){.prelaunch-banner{padding:18px}.prelaunch-cta{width:100%}}
