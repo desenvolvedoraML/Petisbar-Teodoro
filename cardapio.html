@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0b0b0b">
-  <meta name="description" content="Cardápio digital do Petisbar Teodoro. Faça seu pedido para retirada ou entrega.">
-  <title>Peça online — Petisbar Teodoro</title>
+  <meta name="description" content="Batata recheada no pote e batidinha de açaí em Santa Rosa, Niterói. Em breve: quarta a domingo, das 19h às 22h30, delivery e retirada. Entre na lista de estreia pelo WhatsApp.">
+  <title>Batata recheada em Santa Rosa, Niterói | Petisbar Teodoro</title>
   <link rel="stylesheet" href="./css/variables.css">
-  <link rel="stylesheet" href="./css/cardapio.css?v=20261125-1">
+  <link rel="stylesheet" href="./css/cardapio.css?v=20261211-6-potes-1">
 <link rel="stylesheet" href="./css/vitrine.css?v=20261209-tamanhos-1">
 </head>
 <body data-vitrine="cardapio">
@@ -19,6 +19,14 @@
       <h1>Cardápio</h1>
       <div id="store-status" class="store-status" aria-live="polite"><span class="status-dot"></span><strong>Consultando horário…</strong></div>
     </header>
+    <section class="prelaunch-banner" aria-label="Pré-estreia do Petisbar">
+      <div class="prelaunch-copy">
+        <span class="prelaunch-eyebrow">Pré-estreia</span>
+        <h2>Em breve em Santa Rosa — qua a dom, 19h às 22h30</h2>
+        <p>Batata recheada no pote e batidinha de açaí, delivery e retirada. Ainda não estamos atendendo: entre na lista e seja avisado quando a estreia for anunciada.</p>
+      </div>
+      <a class="prelaunch-cta" href="https://wa.me/5521974956178?text=Quero%20entrar%20na%20lista%20de%20estreia%20do%20Petisbar%20%F0%9F%A5%94" target="_blank" rel="noopener noreferrer">Entrar na lista de estreia no WhatsApp</a>
+    </section>
     <section id="fulfillment-mode-banner" class="fulfillment-mode-banner hidden" aria-label="Modalidade do pedido"><span>Seu pedido: <strong data-mode-current></strong></span><div><button type="button" data-fulfillment-mode="retirada" aria-pressed="false">Retirada</button><button type="button" data-fulfillment-mode="entrega" aria-pressed="false">Entrega</button></div></section>
     <aside id="private-preview" class="store-panel hidden"><strong>Cardápio privado de teste</strong><span>Preços, produtos e combos vêm do cardápio oficial. Checkout simulado, sem pedidos nem cobranças. Use dados fictícios.</span><span><a href="./pages/produtos.html">Editar preços reais no ERP</a> · <a href="./pages/marketing.html">Editar combos reais no ERP</a></span></aside>
     <section id="order-confirmation" class="store-panel hidden" role="status" aria-live="polite"><strong id="order-confirmation-number"></strong><span>Seu pedido foi registrado.</span><div id="pix-payment" class="hidden"><strong>Pagamento Pix</strong><p id="pix-payment-help">Escaneie o QR Code ou copie o código Pix.</p><img id="pix-qr" alt="QR Code Pix" class="hidden"><input id="pix-copy" readonly aria-label="Pix copia e cola"><button id="pix-copy-button" type="button">Copiar código Pix</button><a id="pix-ticket" target="_blank" rel="noopener noreferrer" class="hidden">Abrir pagamento</a><button id="pix-retry" type="button" class="hidden">Tentar gerar Pix novamente</button></div><a href="./pages/pedido.html">Acompanhar pedido</a><p id="stamp-invite" class="hidden"><a id="stamp-invite-link" href="./pages/minha-conta.html">Entre para guardar seu primeiro selo</a></p></section>
@@ -40,8 +48,8 @@
     </section>
     <nav class="store-tabs" aria-label="Informações do estabelecimento"><button type="button" class="store-tab active" data-store-tab="avaliacoes">Avaliações</button><button type="button" class="store-tab" data-store-tab="contato">Contato</button><button type="button" class="store-tab" data-store-tab="duvidas">Dúvidas frequentes</button></nav>
     <section id="store-panel-avaliacoes" class="store-panel hidden"><strong>Avaliações</strong><span>As avaliações dos clientes aparecerão aqui.</span></section>
-    <section id="store-panel-contato" class="store-panel hidden"><strong>Fale com o Petisbar</strong><span>Pedidos e dúvidas pelo WhatsApp. Atendimento durante o horário de funcionamento; retirada e entrega dependem da confirmação do estabelecimento.</span><span id="delivery-info">Entrega grátis nas regiões atendidas. Informe seu CEP no pedido para consultar a cobertura.</span><a hidden target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a></section>
-    <section id="store-panel-duvidas" class="store-panel hidden faq-panel" aria-labelledby="faq-title"><div class="section-heading"><div><span class="product-category">INFORMAÇÕES IMPORTANTES</span><h2 id="faq-title">Dúvidas frequentes</h2></div></div><div class="faq-list"><details><summary>Como funciona a entrega?</summary><p>A entrega é grátis nas regiões atendidas. Informe o CEP ao fazer o pedido para verificar se entregamos no seu endereço. Se a região ainda não for atendida, você pode escolher retirada.</p></details><details><summary>Qual é o prazo?</summary><p>O prazo estimado é de 30 a 60 minutos após a confirmação do pedido. Pode variar conforme o movimento e a distância.</p></details><details><summary>Posso retirar no local?</summary><p>Sim. Selecione “Retirada” no checkout e aguarde a confirmação do Petisbar antes de se deslocar.</p></details><details><summary>Quais são as formas de pagamento?</summary><p>As opções exibidas no checkout são as válidas para o pedido. Confira a informação antes de confirmar.</p></details><details><summary>Posso pedir alterações ou cancelar?</summary><p>Fale com o Petisbar pelo WhatsApp o quanto antes. Depois que o preparo começar, alterações ou cancelamento podem não ser possíveis.</p></details></div></section>
+    <section id="store-panel-contato" class="store-panel hidden"><strong>Fale com o Petisbar</strong><span>Dúvidas pelo WhatsApp <a href="https://wa.me/5521974956178" target="_blank" rel="noopener noreferrer">(21) 97495-6178</a>. Em breve, quarta a domingo, das 19h às 22h30; retirada e entrega dependem da confirmação do estabelecimento.</span><span id="delivery-info">Entrega grátis nas regiões atendidas. Informe seu CEP no pedido para consultar a cobertura.</span><a hidden target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a></section>
+    <section id="store-panel-duvidas" class="store-panel hidden faq-panel" aria-labelledby="faq-title"><div class="section-heading"><div><span class="product-category">INFORMAÇÕES IMPORTANTES</span><h2 id="faq-title">Dúvidas frequentes</h2></div></div><div class="faq-list"><details><summary>Vocês já estão atendendo?</summary><p>Ainda não. O Petisbar está em pré-estreia em Santa Rosa, Niterói. Quando a estreia for anunciada, o horário planejado é de quarta a domingo, das 19h às 22h30, com delivery e retirada. Entre na lista de estreia pelo WhatsApp para ser avisado.</p></details><details><summary>Onde fica e quais bairros a entrega atende?</summary><p>Estamos em Santa Rosa, Niterói, e a entrega também atende Icaraí e regiões próximas. Informe o CEP ao fazer o pedido para verificar a cobertura do seu endereço; se a região ainda não for atendida, você pode escolher retirada.</p></details><details><summary>Como é a batata recheada?</summary><p>É montada em camadas no pote de 450/500g, com batata amassada, recheio caprichado e queijo por cima. Serve 1 pessoa. Dá para turbinar com bacon, muçarela, Catupiry, batata palha ou molho cheddar.</p></details><details><summary>Qual é o prazo?</summary><p>Após a estreia, o prazo estimado é de 30 a 60 minutos depois da confirmação do pedido. Pode variar conforme o movimento e a distância.</p></details><details><summary>Qual é o pedido mínimo?</summary><p>O pedido mínimo é de R$ 20,00.</p></details><details><summary>Posso retirar no local?</summary><p>Sim, após a estreia. Selecione “Retirada” no checkout e aguarde a confirmação do Petisbar antes de se deslocar.</p></details><details><summary>Quais são as formas de pagamento?</summary><p>Aceitamos Pix, dinheiro e cartão na entrega. Confira a forma escolhida no checkout antes de confirmar o pedido.</p></details><details><summary>Posso pedir alterações ou cancelar?</summary><p>Fale com o Petisbar pelo WhatsApp o quanto antes. Depois que o preparo começar, alterações ou cancelamento podem não ser possíveis.</p></details></div></section>
       <p><a href="./pages/creditos-fotos.html">Créditos das fotos</a></p>
     </details>
   </main>
@@ -85,8 +93,8 @@
         <label>Observações<textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: sem gelo"></textarea></label>
         <label id="adult-field" class="adult-check hidden"><input type="checkbox" name="adultConfirmed"> Confirmo que tenho 18 anos ou mais.</label>
         <input name="website" class="honey" tabindex="-1" autocomplete="off">
-        <section id="reorder-reward-row" class="coupon-status hidden" aria-live="polite"><strong>Batidinha de Açaí de 300 ml</strong><p id="reorder-reward-message"></p><button id="remove-reorder-reward" type="button">Remover benefício</button></section>
-        <label id="stamp-gift-row" class="coupon-status hidden"><input id="use-stamp-gift" name="useStampGift" type="checkbox"> Usar 10 selos: Batata de Strogonoff de Frango de cortesia</label>
+        <section id="reorder-reward-row" class="coupon-status hidden" aria-live="polite"><strong>Ametista Gelada — batidinha de açaí 300ml</strong><p id="reorder-reward-message"></p><button id="remove-reorder-reward" type="button">Remover benefício</button></section>
+        <label id="stamp-gift-row" class="coupon-status hidden"><input id="use-stamp-gift" name="useStampGift" type="checkbox"> Usar 10 selos: A Coroa de Santa Rosa de cortesia</label>
         <div class="cart-totals"><div><span>Subtotal</span><strong id="checkout-subtotal">R$ 0,00</strong></div><div id="delivery-row" class="hidden"><span>Entrega</span><strong id="checkout-delivery">A confirmar</strong></div><div id="discount-row" class="hidden"><span>Desconto</span><strong id="checkout-discount">- R$ 0,00</strong></div><div class="grand-total"><span>Total</span><strong id="checkout-total">R$ 0,00</strong></div></div>
         <button id="checkout-button" class="checkout-button" type="submit" disabled>Confirmar pedido</button>
         <p id="checkout-help" class="checkout-help">Consultando disponibilidade e preços no ERP…</p>
@@ -109,7 +117,7 @@
   </div>
   <div id="toast" class="store-toast" role="status" aria-live="polite"></div>
   <script src="./js/origem-pedido.js"></script>
-  <script src="./js/cardapio.js?v=20261209-pesos-1"></script>
+  <script src="./js/cardapio.js?v=20261211-6-potes-1"></script>
 <script type="module" src="./js/vitrine.js?v=20261209-fotos-1"></script>
 </body>
 </html>

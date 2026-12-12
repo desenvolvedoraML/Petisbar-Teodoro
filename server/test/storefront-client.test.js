@@ -147,7 +147,7 @@ test('ordena e agrupa as categorias públicas conforme a ordem do cardápio', ()
     { category: 'Águas' }, { category: 'Refrigerantes' }, { category: 'Energéticos' },
   ];
   assert.deepEqual(JSON.parse(JSON.stringify(client.categories())), [
-    'Todos', 'Batatas Recheadas', 'Petiscos', 'Batidinha de Açaí',
+    'Todos', 'Batatas Recheadas', 'Batidinha de Açaí', 'Petiscos',
     'Drinks e Cervejas', 'Bebidas não Alcoólicas',
   ]);
   assert.equal(client.categoryLabel('Açaí'), 'Batidinha de Açaí');
@@ -512,4 +512,23 @@ test('private preview denies expired sessions without fetching or showing the pu
   assert.equal(client.apiActive,false);
   assert.equal(client.products.length,0);
   assert.match(element('service-notice').textContent,/Acesso restrito/);
+});
+
+test('cardápio de lançamento: nomes Joias, campeões e descrição do fricassê', () => {
+  const { client } = loadClient();
+  client.products = [
+    { id: 'p-1791993051969-f6ivs', name: 'Batata de Calabresa com Cheddar', category: 'BATATAS RECHEADAS', sale_price: 29.5, current_stock: 5 },
+    { id: 'p-br004', name: 'Batata Strogonoff de Frango', category: 'BATATAS RECHEADAS', sale_price: 29.9, current_stock: 5 },
+    { id: 'p-br005', name: 'Batata de Carne Seca Cremosa', category: 'BATATAS RECHEADAS', sale_price: 29.5, current_stock: 5 },
+    { id: 'p-1791993030826-jfj9a', name: 'Batata de Fricassê', category: 'BATATAS RECHEADAS', sale_price: 27.9, current_stock: 5 },
+    { id: 'p-aca001', name: 'Batidinha de Açaí 300ml', category: 'Açaí', sale_price: 15, current_stock: 5 },
+  ];
+  assert.deepEqual(JSON.parse(JSON.stringify(client.featuredProducts().map(p => client.displayName(p)))),
+    ['O Diamante da Temporada', 'A Coroa de Santa Rosa', 'Rubi da Casa']);
+  assert.equal(client.displaySubtitle(client.products[3]), 'Fricassê de frango');
+  assert.match(client.displayDescription(client.products[3]), /Fricassê de frango/);
+  assert.doesNotMatch(client.displayDescription(client.products[3]), /strogonoff/i);
+  assert.match(client.displayDescription(client.products[2]), /450\/500g.*Serve 1 pessoa/);
+  assert.equal(client.displayName(client.products[4]), 'Ametista Gelada');
+  assert.equal(client.editorialLabel(client.products[2]), 'Assinatura da casa');
 });
