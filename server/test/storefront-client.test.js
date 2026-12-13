@@ -556,9 +556,13 @@ test('cardápio de lançamento: nomes Joias, campeões e descrição do fricass�
     { id: 'p-br005', name: 'Batata de Carne Seca Cremosa', category: 'BATATAS RECHEADAS', sale_price: 29.5, current_stock: 5 },
     { id: 'p-1791993030826-jfj9a', name: 'Batata de Fricassê', category: 'BATATAS RECHEADAS', sale_price: 27.9, current_stock: 5 },
     { id: 'p-aca001', name: 'Batidinha de Açaí 300ml', category: 'Açaí', sale_price: 15, current_stock: 5 },
+    { id: 'p-1791993003813-xnkj7', name: 'Batata Iscas Quatro Queijos', category: 'BATATAS RECHEADAS', sale_price: 32.9, current_stock: 5 },
+    { id: 'p-1791993015540-7arr9', name: 'Batata Strogonoff de Carne', category: 'BATATAS RECHEADAS', sale_price: 32.9, current_stock: 5 },
   ];
+  // Ancoragem: premium (Ouro/Tesouro) em destaque no topo, assinatura em seguida.
   assert.deepEqual(JSON.parse(JSON.stringify(client.featuredProducts().map(p => client.displayName(p)))),
-    ['O Diamante da Temporada', 'A Coroa de Santa Rosa', 'Rubi da Casa']);
+    ['Ouro 18 Quilates', 'O Tesouro do Teodoro', 'O Diamante da Temporada']);
+  assert.equal(client.editorialLabel(client.products[5]), 'Premium da casa');
   assert.equal(client.displaySubtitle(client.products[3]), 'Fricassê de frango');
   assert.match(client.displayDescription(client.products[3]), /Fricassê de frango/);
   assert.doesNotMatch(client.displayDescription(client.products[3]), /strogonoff/i);
@@ -604,6 +608,17 @@ test('foto completa do combo tem prioridade e é identificada como ilustrativa',
   assert.match(html, /combo-image-full.*assets\/combos\/solo-completo.webp/);
   assert.match(html, /Foto ilustrativa/);
   assert.doesNotMatch(html, /products\/batata\/photo/);
+});
+
+test('ancoragem: combos do maior para o menor preço, Família primeiro', () => {
+  const { client, element } = loadClient();
+  client.products = [{ id: 'batata', sale_price: 29.5 }];
+  const combo = (id, name, combo_price) => ({ id, name, rule_type: 'combo', combo_price, groups: [{ name: 'Batatas', requiredQuantity: 1, products: [{ id: 'batata' }] }] });
+  client.promotions = [combo('solo', 'Solo Completo', 40.75), combo('familia', 'Família Petisbar', 121.07), combo('casal', 'Casal Econômico', 60.54)];
+  client.renderPromotions();
+  const html = element('combo-catalog').innerHTML;
+  assert.ok(html.indexOf('Família Petisbar') < html.indexOf('Casal Econômico'));
+  assert.ok(html.indexOf('Casal Econômico') < html.indexOf('Solo Completo'));
 });
 
 test('caipirinha somente retirada e some da entrega', () => {
