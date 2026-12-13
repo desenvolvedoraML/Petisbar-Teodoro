@@ -24,6 +24,7 @@ function loadClient() {
   });
   vm.runInContext(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'js', 'cardapio.js'), 'utf8'), context);
   const client = vm.runInContext('Cardapio', context);
+  const renderStorefront = client.renderStorefront;
   client.renderStorefront = () => {};
   client.renderCategories = () => {};
   client.renderCheckout = () => {};
@@ -32,7 +33,7 @@ function loadClient() {
   client.openCart = () => {};
   client.toast = () => {};
   client.escape = value => String(value);
-  return { client, element, renderCart, fields, context };
+  return { client, element, renderCart, renderStorefront, fields, context };
 }
 
 test('preenche endereço ao consultar CEP sem substituir campos editados manualmente', async () => {
@@ -555,4 +556,44 @@ test('promoção de estreia: de/por riscado sem alterar o preço do ERP', () => 
   // Sem promoção quando o ERP já cobra o preço normal ou item fora do lançamento.
   assert.doesNotMatch(client.catalogPrice({ id: 'p-br005', sale_price: 34.9 }), /<del>/);
   assert.equal(client.launchPromoBadge({ id: 'p-outro', sale_price: 10 }), '');
+});
+
+
+test('FAQ and checkout stay in sync after ERP settings change and clear on failure', async () => {
+  const {client, element, fields, renderStorefront} = loadClient();
+  client.renderStorefront = renderStorefront;
+  const select = {value: 'Pix', innerHTML: ''};
+  fields.set('payment', select);
+  let settings = {isOpen:false, minimumOrder:34.5, paymentMethods:['Pix','Dinheiro']};
+  client.fetchPublic = async path => {
+    if (path !== '/public/storefront') return [];
+    if (!settings) throw new Error('offline');
+    return settings;
+  };
+  await client.refresh();
+  assert.match(element('faq-minimum-order').textContent,/34,50/);
+  assert.match(element('faq-payment-methods').textContent,/Pix, Dinheiro/);
+  assert.equal(select.value,'Pix');
+  assert.match(select.innerHTML,/<option>Pix<\/option><option>Dinheiro<\/option>/);
+  settings = {isOpen:false, minimumOrder:42, paymentMethods:['Cartão na entrega']};
+  await client.refresh();
+  assert.match(element('faq-minimum-order').textContent,/42,00/);
+  assert.equal(element('faq-payment-methods').textContent,'Formas disponíveis: Cartão na entrega.');
+  assert.equal(select.innerHTML,'<option>Cartão na entrega</option>');
+  settings = {isOpen:true, minimumOrder:0, paymentMethods:[]};
+  await client.refresh();
+  assert.equal(element('faq-minimum-order').textContent,'Não há pedido mínimo.');
+  assert.match(element('faq-payment-methods').textContent,/Nenhuma forma de pagamento/);
+  assert.doesNotMatch(select.innerHTML,/Pix|Dinheiro|Cartão/);
+  settings = null;
+  await client.refresh();
+  assert.match(element('faq-minimum-order').textContent,/Não foi possível consultar/);
+  assert.match(element('faq-payment-methods').textContent,/Não foi possível consultar/);
+});
+
+test('FAQ and checkout ship neutral markup before the storefront response', () => {
+  const html = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'cardapio.html'), 'utf8');
+  assert.match(html, /id="faq-minimum-order"[^>]*>Consultando/);
+  assert.match(html, /id="faq-payment-methods"[^>]*>Consultando/);
+  assert.match(html, /<select name="payment" required><option value="" disabled selected>Consultando/);
 });

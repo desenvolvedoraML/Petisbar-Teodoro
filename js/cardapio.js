@@ -87,7 +87,8 @@ const Cardapio = {
           : 'Cardápio temporariamente indisponível. Não é possível fazer pedidos até a conexão com o ERP voltar.';
         const status=document.getElementById('store-status');
         status.classList.remove('open');status.classList.add('closed');status.querySelector('strong').textContent='Cardápio indisponível';
-        for(const id of ['minimum-order','delivery-time','payment-summary','opening-hours'])document.getElementById(id).textContent='Indisponível';
+        for(const id of ['delivery-time','opening-hours'])document.getElementById(id).textContent='Indisponível';
+        this.renderOrderingSettings();
       }
       this.renderCategories();this.renderFeatured();this.renderCatalog();this.decoratePromotionPrices();this.renderCart();if(!this.privatePreview)this.loadReorderShortcuts();if(this.apiActive&&(this.cart.size||this.combos.size)&&typeof document.querySelector==='function')this.refreshQuote();
     })().finally(()=>{this.refreshPromise=null});
@@ -123,12 +124,40 @@ const Cardapio = {
     if (!promo) return this.money(price);
     return `<span class="launch-price"><del>${this.money(promo.regular)}</del><strong>${this.money(promo.price)}</strong></span>`;
   },
+  renderOrderingSettings(){
+    const data = this.storefront;
+    const minimum = data?.minimumOrder;
+    const minimumLabel = typeof minimum === 'number' && Number.isFinite(minimum) && minimum >= 0
+      ? this.money(minimum) : null;
+    const payments = Array.isArray(data?.paymentMethods) ? data.paymentMethods : null;
+    const paymentLabel = payments?.length ? payments.join(', ') : null;
+    const setText = (id, value) => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = value;
+    };
+    setText('minimum-order', minimumLabel ?? 'Indisponível');
+    setText('faq-minimum-order', minimumLabel === null
+      ? 'Não foi possível consultar o pedido mínimo agora.'
+      : minimum === 0 ? 'Não há pedido mínimo.' : `O pedido mínimo é de ${minimumLabel}.`);
+    setText('payment-summary', paymentLabel ?? (payments ? 'Nenhuma disponível' : 'Indisponível'));
+    setText('faq-payment-methods', paymentLabel
+      ? `Formas disponíveis: ${paymentLabel}.`
+      : payments ? 'Nenhuma forma de pagamento está disponível no momento.'
+        : 'Não foi possível consultar as formas de pagamento agora.');
+
+    const select = document.querySelector('[name="payment"]');
+    if (select) {
+      const selected = select.value;
+      select.innerHTML = payments?.length
+        ? payments.map(method => `<option>${this.escape(method)}</option>`).join('')
+        : '<option value="" disabled selected>Nenhuma forma disponível</option>';
+      if (payments?.includes(selected)) select.value = selected;
+    }
+  },
   renderStorefront(){
     const data=this.storefront||{};
-    const minimum=document.getElementById('minimum-order');if(minimum)minimum.textContent=this.money(Number(data.minimumOrder ?? 20));
+    this.renderOrderingSettings();
     const delivery=document.getElementById('delivery-time');if(delivery)delivery.textContent=data.deliveryTime||'30–60 min';
-    const payments=Array.isArray(data.paymentMethods)&&data.paymentMethods.length?data.paymentMethods:['Pix','Dinheiro','Cartão na entrega'];
-    const paymentSummary=document.getElementById('payment-summary');if(paymentSummary)paymentSummary.textContent=payments.join(', ');
     const hours=document.getElementById('opening-hours');if(hours)hours.textContent=data.hours||'Horários definidos no ERP';
     const status=document.getElementById('store-status');if(status){status.classList.toggle('open',Boolean(data.isOpen)||data.allowOrdersWithoutStockForTesting===true);status.classList.toggle('closed',!data.isOpen&&data.allowOrdersWithoutStockForTesting!==true);status.querySelector('strong').textContent=data.allowOrdersWithoutStockForTesting===true?'Modo de teste':data.isOpen?'Aberto agora':data.closedReason==='outside_hours'?'Fora do horário':'Fechado agora'}
     const promotion=(Array.isArray(data.promotions)&&data.promotions[0])||{};const promotionText=document.getElementById('promotion-text');if(promotionText)promotionText.textContent=promotion.description||'Confira as promoções disponíveis no cardápio.';
@@ -136,7 +165,6 @@ const Cardapio = {
     const phone=String(data.whatsapp||'').replace(/\D/g,'');
     if(whatsapp){whatsapp.hidden=this.privatePreview||!/^[1-9]\d{9,14}$/.test(phone);if(!whatsapp.hidden)whatsapp.href='https://wa.me/'+phone;}
     const deliveryInfo=document.getElementById('delivery-info');if(deliveryInfo)deliveryInfo.textContent='Entrega grátis nas regiões atendidas. Informe seu CEP no pedido para consultar a cobertura.';
-    const select=document.querySelector('[name="payment"]');if(select){const selected=select.value;select.innerHTML=payments.map(method=>`<option>${this.escape(method)}</option>`).join('');if(payments.includes(selected))select.value=selected}
   },
   renderPromotions(){
     const el=document.getElementById('combo-catalog');if(!el)return;
@@ -776,6 +804,7 @@ const Cardapio = {
       form.reset();
     }catch{
       this.apiActive=false;this.products=[];this.storefront=null;
+      this.renderOrderingSettings();
       this.openCart(false);this.renderCategories();this.renderCatalog();this.renderCart();
       document.getElementById('service-notice').classList.remove('hidden');
       document.getElementById('service-notice').textContent=this.privatePreview?'Não foi possível concluir a simulação. Nenhum pedido foi enviado.':'Não foi possível confirmar o pedido. Consulte o estabelecimento antes de tentar novamente.';
