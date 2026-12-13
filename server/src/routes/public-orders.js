@@ -50,7 +50,9 @@ function deliveryForPostalCode(value, settings) {
   const estimatedCost = Number(zone.valor);
   const customerFee = Number(settings?.customerFee ?? 7.9);
   const fee = Number.isFinite(customerFee) && customerFee >= 0 ? roundMoney(customerFee) : 7.9;
-  return Number.isFinite(estimatedCost) && estimatedCost >= 0 ? { fee, zone: String(zone.nome || zone.prefixo) } : null;
+  const freeAboveRaw = Number(settings?.freeAbove ?? 59.9);
+  const freeAbove = Number.isFinite(freeAboveRaw) && freeAboveRaw > 0 ? roundMoney(freeAboveRaw) : 59.9;
+  return Number.isFinite(estimatedCost) && estimatedCost >= 0 ? { fee, freeAbove, zone: String(zone.nome || zone.prefixo) } : null;
 }
 export async function redeemableLoyaltyBalance(client, accountId) {
   const setting = await client.query('SELECT active FROM loyalty_settings WHERE id=true FOR SHARE');
@@ -92,7 +94,7 @@ export default async function publicOrderRoutes(app) {
     promotions: [{ title: 'Promoções do dia', description: 'Confira as promoções disponíveis no cardápio.' }],
     whatsapp: '5521974956178',
     allowOrdersWithoutStockForTesting: false,
-    deliveryZones: { defaultFee: null, customerFee: 7.9, zones: [] },
+    deliveryZones: { defaultFee: null, customerFee: 7.9, freeAbove: 59.9, zones: [] },
     highDemand: false,
   };
   const previewAccess={preHandler:requirePermission('catalog.read')};
@@ -121,7 +123,7 @@ export default async function publicOrderRoutes(app) {
       whatsapp: String(values['storefront.whatsapp'] ?? defaultStorefront.whatsapp),
       allowOrdersWithoutStockForTesting: privatePreview || values['storefront.allowOrdersWithoutStockForTesting'] === true,
       highDemand: values['storefront.highDemand'] === true,
-      deliveryZones: { defaultFee: null, customerFee: Number.isFinite(Number(values['storefront.deliveryZones']?.customerFee)) && values['storefront.deliveryZones']?.customerFee != null ? Number(values['storefront.deliveryZones'].customerFee) : 7.9, zones: (values['storefront.deliveryZones']?.zones || []).map(zone=>({prefixo:zone.prefixo,nome:zone.nome})) },
+      deliveryZones: { defaultFee: null, customerFee: Number.isFinite(Number(values['storefront.deliveryZones']?.customerFee)) && values['storefront.deliveryZones']?.customerFee != null ? Number(values['storefront.deliveryZones'].customerFee) : 7.9, freeAbove: Number.isFinite(Number(values['storefront.deliveryZones']?.freeAbove)) && Number(values['storefront.deliveryZones']?.freeAbove) > 0 ? Number(values['storefront.deliveryZones'].freeAbove) : 59.9, zones: (values['storefront.deliveryZones']?.zones || []).map(zone=>({prefixo:zone.prefixo,nome:zone.nome})) },
     } };
   };
   app.get('/public/storefront', storefrontHandler(false));
@@ -289,7 +291,7 @@ export default async function publicOrderRoutes(app) {
       if(input.fulfillmentType==='entrega'){
         const delivery=deliveryForPostalCode(input.address.postalCode, deliveryZones);
         if(!delivery){await client.query('ROLLBACK');return reply.code(422).send({error:'delivery_area_unavailable'});}
-        deliveryFee=delivery.fee;
+        deliveryFee=priced.subtotal>=delivery.freeAbove?0:delivery.fee;
       }
       const total=roundMoney(Math.max(0,priced.subtotal+deliveryFee-discount));
       const stampEligible=!input.tableNumber&&total>0&&earnsStamp(priced.items);

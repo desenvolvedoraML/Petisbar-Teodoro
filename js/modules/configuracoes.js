@@ -106,7 +106,7 @@ const ConfiguracoesModule = {
       <p>Estas informações são publicadas no cardápio do cliente. A aba aberta se atualiza automaticamente em até 15 segundos.</p>
       ${draft ? '<p role="status">Rascunho deste navegador recuperado. Clique em “Salvar no VPS” para publicá-lo. <button type="button" class="btn btn-ghost" id="cfg-discard-draft">Descartar rascunho</button></p>' : ''}
       <label class="form-group">Pedido mínimo (R$)<input class="form-input" name="minimumOrder" type="number" min="0" step="0.01" required value="${Utils.escapeHtml(draft?.minimumOrder ?? String(s['storefront.minimumOrder'] ?? 20))}"></label>
-      <p>A taxa de entrega cobrada do cliente é definida na aba Entrega (padrão R$ 7,90); retirada sem taxa.</p>
+      <p>A taxa de entrega cobrada do cliente é definida na aba Entrega (padrão R$ 7,90, grátis a partir de R$ 59,90); retirada sem taxa.</p>
       <label class="form-group">Prazo de entrega<input class="form-input" name="deliveryTime" maxlength="80" required value="${Utils.escapeHtml(draft?.deliveryTime ?? s['storefront.deliveryTime'] ?? '')}"></label>
       <label class="form-group">Horário de funcionamento<textarea class="form-input" name="hours" readonly rows="3">${Utils.escapeHtml(s['storefront.hours'] ?? '')}</textarea></label><small>Altere os dias e horários na aba Horário. O cardápio e a aceitação dos pedidos usam essa mesma agenda.</small>
       <label class="form-group"><input name="isOpen" type="checkbox" ${(draft?.isOpen ?? s['storefront.isOpen']) ? 'checked' : ''}> Aceitar pedidos agora</label>
@@ -301,6 +301,11 @@ const ConfiguracoesModule = {
             <input type="number" class="form-input" id="cfg-taxa-entrega-cliente" value="${remoteZones?.customerFee ?? 7.9}" min="0" step="0.10" required style="max-width:160px">
             <small style="display:block;color:var(--text-muted);font-size:var(--text-xs);margin-top:8px">Cobrada no checkout de entrega do site; retirada sem taxa. Padrão R$ 7,90.</small>
           </div>
+          <div class="form-group" style="margin-bottom:var(--sp-5)">
+            <label class="form-label" for="cfg-frete-gratis-acima">Frete grátis a partir de (subtotal R$)</label>
+            <input type="number" class="form-input" id="cfg-frete-gratis-acima" value="${remoteZones?.freeAbove ?? 59.9}" min="0.01" step="0.10" required style="max-width:160px">
+            <small style="display:block;color:var(--text-muted);font-size:var(--text-xs);margin-top:8px">Pedidos de entrega com subtotal igual ou acima deste valor não pagam taxa. Padrão R$ 59,90.</small>
+          </div>
           <div class="form-group">
             <label class="form-label">Referência de custo padrão (uso interno, R$)</label>
             <input type="number" class="form-input" id="cfg-frete-padrao" value="${f.padrao ?? ''}" min="0" step="0.50" style="max-width:160px">
@@ -344,7 +349,9 @@ const ConfiguracoesModule = {
     const paymentFeePercent = Number(paymentFeeValue);
     const customerFeeValue = Number(document.getElementById('cfg-taxa-entrega-cliente')?.value);
     if (!Number.isFinite(customerFeeValue) || customerFeeValue < 0) throw new Error('Informe uma taxa de entrega do cliente válida.');
-    const deliveryZones = { defaultFee: defaultValue === '' ? null : parseFloat(defaultValue), customerFee: customerFeeValue, zones: zonas };
+    const freeAboveValue = Number(document.getElementById('cfg-frete-gratis-acima')?.value);
+    if (!Number.isFinite(freeAboveValue) || freeAboveValue <= 0) throw new Error('Informe um valor válido para frete grátis.');
+    const deliveryZones = { defaultFee: defaultValue === '' ? null : parseFloat(defaultValue), customerFee: customerFeeValue, freeAbove: freeAboveValue, zones: zonas };
     cfg.frete = { padrao: deliveryZones.defaultFee, zonas };
     if (zonas.some(z=>!/^\d{1,8}$/.test(z.prefixo)||!Number.isFinite(z.valor)||z.valor<0)) throw new Error('Revise os prefixos e valores das zonas.');
     if (rateioValue === '' || !Number.isFinite(deliveryAllocationPercent) || deliveryAllocationPercent < 0 || deliveryAllocationPercent > 90) throw new Error('Informe um rateio de entrega entre 0% e 90%.');
