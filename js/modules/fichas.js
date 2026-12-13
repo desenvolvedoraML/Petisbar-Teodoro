@@ -351,6 +351,8 @@ const FichasModule = {
         </div>
       </div>
 
+      ${typeof FichaMontagem !== 'undefined' && FichaMontagem.potatoes(produto.categoria) ? '<button type="button" class="btn btn-ghost" id="ficha-montagem">Montagem em camadas · PNG</button>' : ''}
+
       <div>
         <table class="ficha-table">
           <thead>
@@ -486,6 +488,10 @@ const FichasModule = {
   _bindEditorEvents(ficha, produto) {
     const container = document.getElementById('ficha-editor');
     if (!container) return;
+
+    document.getElementById('ficha-montagem')?.addEventListener('click', () => {
+      FichaMontagem.open(produto, FichaMontagem.resolve(ficha.itens, this._ingredientes, this._receitasCurso));
+    });
 
     document.getElementById('ficha-modo-preparo')?.addEventListener('input', event => {
       if (!this._canWrite) return;

@@ -1,0 +1,12 @@
+.ficha-montagem{box-sizing:border-box;width:min(720px,calc(100% - 24px));max-height:92dvh;overflow:auto;padding:clamp(14px,4vw,28px);border:1px solid #97723c;border-radius:16px;background:#fffaf2;color:#261d13}
+.ficha-montagem::backdrop{background:#15110ccc}
+.ficha-montagem h2{margin:12px 0 8px}
+.ficha-montagem ol{padding:0;margin:14px 0;list-style:none}
+.ficha-montagem li{display:grid;grid-template-columns:minmax(0,1fr) 40px 40px;gap:6px;align-items:center;padding:5px 0}
+.ficha-montagem label{display:block;margin:8px 0}
+.ficha-montagem select,.ficha-montagem input[type=file]{display:block;max-width:100%;margin-top:4px}
+.ficha-montagem li button{min-height:36px;border:1px solid #a88654;border-radius:8px;background:#fff4dc;color:#2e2113;font-size:1rem}
+.ficha-montagem li button:disabled{opacity:.45}
+.ficha-montagem input[type=checkbox]{margin-right:8px;accent-color:#77501d}
+.ficha-montagem canvas{display:block;width:100%;height:auto;margin:16px 0;border:1px solid #d4bd98;border-radius:8px}
+.ficha-montagem [data-status]{margin:8px 0;color:#7a3d12}
