@@ -176,7 +176,7 @@ const Cardapio = {
   // cobrado continua sendo o sale_price do ERP (promoção de estreia).
   launchMenu:{
     'p-br005':{name:'O Diamante da Temporada',subtitle:'Carne seca cremosa',badge:'Assinatura da casa',regularPrice:34.9},
-    'p-br004':{name:'A Coroa de Santa Rosa',subtitle:'Strogonoff de frango',regularPrice:35.9},
+    'p-br004':{name:'A Coroa de Santa Rosa',subtitle:'Strogonoff de frango',regularPrice:34.9},
     'p-1791993030826-jfj9a':{name:'O Cofre da Casa',subtitle:'Fricassê de frango',regularPrice:32.9},
     'p-1791993051969-f6ivs':{name:'Rubi da Casa',subtitle:'Calabresa acebolada com cheddar',regularPrice:34.9},
     'p-1791993003813-xnkj7':{name:'Ouro 18 Quilates',subtitle:'Iscas de carne aos quatro queijos',regularPrice:37.9},

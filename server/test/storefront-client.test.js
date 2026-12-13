@@ -542,7 +542,7 @@ test('promoção de estreia: de/por riscado sem alterar o preço do ERP', () => 
   const { client } = loadClient();
   const cases = [
     ['p-br005', 29.5, 'R$ 34,90', 'R$ 29,50'],
-    ['p-br004', 29.9, 'R$ 35,90', 'R$ 29,90'],
+    ['p-br004', 29.5, 'R$ 34,90', 'R$ 29,50'],
     ['p-1791993030826-jfj9a', 27.9, 'R$ 32,90', 'R$ 27,90'],
     ['p-1791993051969-f6ivs', 29.5, 'R$ 34,90', 'R$ 29,50'],
     ['p-1791993003813-xnkj7', 32.9, 'R$ 37,90', 'R$ 32,90'],
