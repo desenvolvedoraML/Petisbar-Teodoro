@@ -235,7 +235,7 @@ test('modalidade inicial filtra promoções e opções de retirada sem depender 
 
 test('copão anuncia a partir de R$ 10 somente na retirada e some da entrega',()=>{
   const {client,element}=loadClient();
-  const copao={id:'p-drk010',name:'Copão',category:'Drinks',description:'Copão',sale_price:19.9,current_stock:5,option_prices:{'300ml':10,montagem:{casa:10,smirnoff:14.9,whisky:17.9,gin:14.9}}};
+  const copao={id:'p-drk010',name:'Copão',category:'Drinks',description:'Copão',sale_price:19.9,current_stock:5,option_prices:{'500ml':10,montagem:{casa:10,smirnoff:14.9,whisky:17.9,gin:14.9}}};
   client.products=[copao];
   client.apiActive=true;
   client.storefront={isOpen:true};

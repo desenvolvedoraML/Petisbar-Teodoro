@@ -166,7 +166,7 @@ test('whisky do copão só pode ser escolhido para retirada, inclusive com opç�
 
 test('whisky do copão continua restrito em cadastros antigos sem grupos de opções',async()=>{
   const client={async query(sql,params){return sql.includes('active=true')
-    ?{rows:[{id:'p-drk011',name:'Copão 300 ml',category:'Drinks',sale_price:'10.00',current_stock:5,option_groups:[]}]}
+    ?{rows:[{id:'p-drk011',name:'Copão 500 ml',category:'Drinks',sale_price:'10.00',current_stock:5,option_groups:[]}]}
     :{rows:[{id:'p-drk014',sale_price:'17.90',current_stock:null}].filter(row=>params[0].includes(row.id))};}};
   const item=[{productId:'p-drk011',quantity:1,options:{beverage:'whisky',iceFlavor:'morango'}}];
   assert.deepEqual(await priceOrderItems(client,item,{fulfillmentType:'entrega'}),{error:'product_unavailable_for_fulfillment'});
@@ -174,7 +174,7 @@ test('whisky do copão continua restrito em cadastros antigos sem grupos de opç
   assert.equal(pickup.items[0].unitPrice,17.9);
 });
 
-test('copão só 300ml: Casa R$ 10, Smirnoff/Gin R$ 14,90 e Whisky R$ 17,90 na retirada, recusado na entrega',async()=>{
+test('copão só 500ml: Casa R$ 10, Smirnoff/Gin R$ 14,90 e Whisky R$ 17,90 na retirada, recusado na entrega',async()=>{
   const client={async query(sql,params){return sql.includes('active=true')
     ?{rows:[{id:'p-drk010',name:'Copão',category:'Drinks',sale_price:'19.90',current_stock:5,option_groups:[]}]}
     :{rows:[{id:'p-drk012',sale_price:'10.00',current_stock:null},{id:'p-drk013',sale_price:'14.90',current_stock:null},{id:'p-drk014',sale_price:'17.90',current_stock:null},{id:'p-drk015',sale_price:'14.90',current_stock:null}].filter(row=>params[0].includes(row.id))};}};
@@ -184,7 +184,7 @@ test('copão só 300ml: Casa R$ 10, Smirnoff/Gin R$ 14,90 e Whisky R$ 17,90 na r
     const pickup=await priceOrderItems(client,item,{fulfillmentType:'retirada'});
     assert.equal(pickup.items[0].unitPrice,price);
   }
-  assert.deepEqual(await priceOrderItems(client,[{productId:'p-drk010',quantity:1,options:{size:'500ml',beverage:'casa',iceFlavor:'coco'}}],{fulfillmentType:'retirada'}),{error:'product_options_invalid'});
+  assert.deepEqual(await priceOrderItems(client,[{productId:'p-drk010',quantity:1,options:{size:'300ml',beverage:'casa',iceFlavor:'coco'}}],{fulfillmentType:'retirada'}),{error:'product_options_invalid'});
 });
 
 test('Caipirinha não aceita preço ausente para sabor adicional', async () => {
