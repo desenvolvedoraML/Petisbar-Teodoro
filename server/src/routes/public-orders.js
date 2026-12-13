@@ -134,7 +134,7 @@ export default async function publicOrderRoutes(app) {
     const catalog=await app.db.query('SELECT id,name,category,description,sale_price,photo_url,current_stock,option_groups FROM products WHERE active=true ORDER BY category,name');
     const sellableRows=await withSellableProductStock(app.db, catalog.rows);
     const configuredIds=catalog.rows.flatMap(product=>(product.option_groups||[]).flatMap(group=>(group.options||[]).map(option=>option.priceProductId).filter(Boolean)));
-    const variantIds=[...new Set([...configuredIds,'p-pet006','p-pet007','p-drk002','p-drk003','p-drk011','p-ref005','p-ref002','p-ref003','p-agu001'])];
+    const variantIds=[...new Set([...configuredIds,'p-pet006','p-pet007','p-drk002','p-drk003','p-drk011','p-drk012','p-ref005','p-ref002','p-ref003','p-agu001'])];
     const variants=await app.db.query('SELECT id,sale_price FROM products WHERE id=ANY($1::text[])',[variantIds]);
     const prices = Object.fromEntries(variants.rows.map(row => [row.id, Number(row.sale_price)]));
     return {data:sellableRows.map(product => ({...product,
@@ -142,7 +142,7 @@ export default async function publicOrderRoutes(app) {
       option_prices:product.id==='p-drk001' ? {flavors:{morango:prices['p-drk002'],maracuja:prices['p-drk003']}}
         : product.id==='p-pet001' ? {G:prices['p-pet006']}
         : product.id==='p-pet002' ? {G:prices['p-pet007'],drinks:{'coca-cola':prices['p-ref005'],guarana:prices['p-ref002'],agua:prices['p-agu001']}}
-        : product.id==='p-drk010' ? {'700ml':prices['p-drk011']}
+        : product.id==='p-drk010' ? {'300ml':prices['p-drk012'],'700ml':prices['p-drk011']}
         : product.id==='p-ref001' ? {soda:{'coca-cola':prices['p-ref005'],guarana:prices['p-ref002'],sprite:prices['p-ref003']}} : null,
     }))};
   });
