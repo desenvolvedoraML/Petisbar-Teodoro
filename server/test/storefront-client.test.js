@@ -600,3 +600,11 @@ test('foto completa do combo tem prioridade e é identificada como ilustrativa',
   assert.match(html, /Foto ilustrativa/);
   assert.doesNotMatch(html, /products\/batata\/photo/);
 });
+
+test('caipirinha somente retirada e some da entrega', () => {
+  const { client } = loadClient();
+  const caipirinha = { id: 'p-drk001', name: 'Caipirinha', category: 'Drinks', sale_price: 15.9, current_stock: 5 };
+  assert.equal(client.productAvailableForMode(caipirinha, { flavor: 'natural' }, 'retirada'), true);
+  assert.equal(client.productAvailableForMode(caipirinha, { flavor: 'natural' }, 'entrega'), false);
+  assert.match(client.displayDescription(caipirinha), /somente para retirada/);
+});

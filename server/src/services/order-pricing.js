@@ -43,7 +43,7 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
   for(const item of requested){
     const product=products.get(item.productId), groups=Array.isArray(product.option_groups)?product.option_groups:[];
     const selected=item.options||{};
-    if(fulfillmentType==='entrega'&&['p-drk010','p-drk011'].includes(product.id))optionErrors.push('product_unavailable_for_fulfillment');
+    if(fulfillmentType==='entrega'&&['p-drk001','p-drk010','p-drk011'].includes(product.id))optionErrors.push('product_unavailable_for_fulfillment');
     if(groups.length){
       const keys=new Set(groups.map(group=>group.key));
       if(Object.keys(selected).some(key=>!keys.has(key)&&key!=='flavoredIce')){optionErrors.push('product_options_invalid');continue;}
