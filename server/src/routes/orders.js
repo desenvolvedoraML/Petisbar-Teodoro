@@ -258,9 +258,18 @@ export default async function orderRoutes(app) {
     const client = await app.db.connect();
     try {
       await client.query('BEGIN');
+      const state = await client.query('SELECT status FROM orders WHERE id=$1 FOR UPDATE', [id.data]);
+      if (!state.rowCount) throw Object.assign(new Error('order_not_found'), { code: 'order_not_found', statusCode: 404 });
+      if (!['Em Produção', 'Pronto', 'Saiu para Entrega', 'Entregue', 'Concluído'].includes(state.rows[0].status)) {
+        throw Object.assign(new Error('print_ticket_not_available'), { code: 'print_ticket_not_available', statusCode: 409 });
+      }
       const result = await client.query(`${orderSelect} WHERE o.id=$1 GROUP BY o.id`, [id.data]);
       if (!result.rowCount) throw Object.assign(new Error('order_not_found'), { code: 'order_not_found', statusCode: 404 });
       const ticket = await ensurePrintTicket(client, result.rows[0], request.user.id);
+      await client.query(
+        "INSERT INTO audit_logs (user_id,action,entity_type,entity_id,metadata,ip) VALUES ($1,'order.print_ticket.open','order',$2,$3,$4)",
+        [request.user.id, id.data, { status: state.rows[0].status }, request.ip]
+      );
       await client.query('COMMIT');
       return { data: ticket };
     } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }

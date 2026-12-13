@@ -137,9 +137,9 @@ const API = {
     return (await this._request('/delivery/routes')).data;
   },
 
-  async scanServerDeliveryBarcode(barcode) {
+  async scanServerDeliveryBarcode(barcode, driverId) {
     return (await this._request('/delivery/routes/scan', {
-      method: 'POST', body: JSON.stringify({ barcode }),
+      method: 'POST', body: JSON.stringify({ barcode, ...(driverId ? { driverId } : {}) }),
     })).data;
   },
 

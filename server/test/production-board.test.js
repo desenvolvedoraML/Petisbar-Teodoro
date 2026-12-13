@@ -53,9 +53,9 @@ test('Production cards identify explicit pickup without assuming fulfillment on 
 
 test('Production page loads the updated styles and module', () => {
   const page = readFrontend('pages/producao.html');
-  assert.match(page, /pedidos\.css\?v=20261206-1/);
+  assert.match(page, /pedidos\.css\?v=20261213-1/);
   assert.match(page, /order-print\.js\?v=20261207-4/);
-  assert.match(page, /modules\/producao\.js\?v=20261207-1/);
+  assert.match(page, /modules\/producao\.js\?v=20261213-1/);
 });
 
 
@@ -80,10 +80,10 @@ async function bootRefresh(getServerOrders, updateServerOrderStatus) {
   };
   const listeners = {};
   const toasts = [];
-  const status = { textContent: '' };
+  const status = { textContent: '' }, alerts = { textContent: '' };
   const refreshButton = { addEventListener: (_name, click) => { listeners.click = click; } };
   const search = { value: '', addEventListener: () => {} };
-  const elements = { 'producao-board': root, 'production-columns': columns, 'production-sync': status, 'production-search': search, 'btn-refresh-board': refreshButton };
+  const elements = { 'producao-board': root, 'production-columns': columns, 'production-sync': status, 'production-alerts': alerts, 'production-search': search, 'btn-refresh-board': refreshButton };
   const doc = {
     hidden: false, activeElement: search, getElementById: id => elements[id],
     querySelectorAll: () => [], addEventListener: (name, handler) => { listeners[name] = handler; },
@@ -98,7 +98,7 @@ async function bootRefresh(getServerOrders, updateServerOrderStatus) {
   });
   await board.init();
   return {
-    board, root, columns, search, doc, status, toasts, listeners, timers,
+    board, root, columns, search, doc, status, alerts, toasts, listeners, timers,
     tick: () => timers.forEach(fn => fn()),
     renders: () => columnRenders,
   };
@@ -192,4 +192,33 @@ test('Production auto-sync ignores an older list response after an order status 
   await flush();
   assert.equal(ui.board._orders[0].status, 'Em Produção');
   assert.equal(ui.renders(), 0, 'stale response should not touch the columns');
+});
+
+
+test('new orders alert only after initial load; old active orders and origin/payment remain visible', async () => {
+  const createdAt = new Date(Date.now() - 11 * 60000).toISOString();
+  const initial = { ...order('1', 'Ana'), createdAt, source: 'WhatsApp', paymentMethod: 'Pix' };
+  let orders = [initial];
+  const ui = await bootRefresh(async () => orders);
+  assert.match(ui.alerts.textContent, /1 pedido precisa de atenção/);
+  assert.doesNotMatch(ui.alerts.textContent, /novo pedido/);
+  assert.match(ui.root.innerHTML, /Origem: WhatsApp · Pagamento: Pix/);
+  assert.match(ui.root.innerHTML, /Atenção · 11min/);
+  orders = [...orders, order('2', 'Bia')];
+  await ui.listeners.click();
+  assert.match(ui.alerts.textContent, /1 novo pedido aguardando análise/);
+  orders = [initial, order('2', 'Bia', 'Em Produção')];
+  await ui.listeners.click();
+  assert.doesNotMatch(ui.alerts.textContent, /novo pedido/);
+});
+
+test('future scheduled orders do not get late flags; underway stages count from last update', () => {
+  const board = loadBoard();
+  const now = Date.parse('2026-12-13T14:00:00Z');
+  const timestamp = minutesAgo => new Date(now - minutesAgo * 60000).toISOString();
+  const scheduled = board._timing({ status:'Novo', dataCriacao:timestamp(60), agendadoPara:timestamp(-30) }, now);
+  assert.equal(scheduled.label, 'Agendado');
+  assert.equal(scheduled.urgent, false);
+  assert.equal(board._timing({status:'Em Produção',dataCriacao:timestamp(90),dataAtualizacao:timestamp(4)},now).urgent, false);
+  assert.equal(board._timing({status:'Em Produção',dataCriacao:timestamp(90),dataAtualizacao:timestamp(30)},now).urgent, true);
 });

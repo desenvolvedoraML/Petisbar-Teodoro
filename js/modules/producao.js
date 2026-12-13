@@ -16,6 +16,7 @@ const ProducaoModule = {
   _view: 'kanban',
   _routes: { routes: [], pending: [] },
   _routingRequest: 0,
+  _selectedDriverId: '',
   _refreshTimer: null,
   _refreshInFlight: null,
   _orderRevision: 0,
@@ -23,6 +24,8 @@ const ProducaoModule = {
   _refreshIntervalMs: 30000,
   _lastRefreshAt: null,
   _refreshFailed: false,
+  _newOrderIds: new Set(),
+  _initialOrdersLoaded: false,
 
   async init() {
     this._serverMode = API.isServerMode();
@@ -33,6 +36,7 @@ const ProducaoModule = {
       try {
         const orders = await API.getServerOrders();
         this._orders = orders.map(order => this._mapServerOrder(order));
+        this._initialOrdersLoaded = true;
         this._lastRefreshAt = new Date();
         this._refreshFailed = false;
       } catch {
@@ -57,7 +61,9 @@ const ProducaoModule = {
       numeroPedido: order.orderNumber,
       clienteNome: order.clientName,
       status: order.status,
-      formaPagamento:order.paymentMethod,
+      formaPagamento: order.paymentMethod,
+      origem: order.source,
+      agendadoPara: order.scheduledFor,
       fulfillmentType:order.fulfillmentType,
       customerPhone: order.customerPhone || '',
       deliveryAddress: order.deliveryAddress || {},
@@ -95,11 +101,13 @@ const ProducaoModule = {
         <button type="button" class="btn btn-ghost" id="production-print-sample">Testar comanda 58 mm</button>
         ${this._serverMode ? '<span class="kanban-card__client" id="production-sync"></span>' : ''}
       </div>
+      <div class="production-alerts" aria-live="polite" id="production-alerts"></div>
       <div class="kanban-board" id="production-columns">${this._renderColumns()}</div>`;
 
     this._bindCardActions();
     this._bindToolbar();
     this._renderSyncStatus();
+    this._renderAlerts();
   },
 
   _renderColumns() {
@@ -127,11 +135,13 @@ const ProducaoModule = {
     const columns = document.getElementById('production-columns');
     if (!columns) return;
     const focused = document.activeElement;
-    const orderId = columns.contains(focused) && focused?.dataset?.action === 'avancar' ? focused.dataset.id : null;
+    const focusedAction = columns.contains(focused) ? focused?.dataset?.action : null;
+    const orderId = focusedAction ? focused.dataset.id : null;
     columns.innerHTML = this._renderColumns();
     this._bindCardActions();
+    this._renderAlerts();
     if (orderId) {
-      const replacement = Array.from(columns.querySelectorAll('[data-action="avancar"]')).find(button => button.dataset.id === orderId);
+      const replacement = Array.from(columns.querySelectorAll('[data-action]')).find(button => button.dataset.id === orderId && button.dataset.action === focusedAction);
       (replacement || document.getElementById('btn-refresh-board'))?.focus({ preventScroll: true });
     }
   },
@@ -163,7 +173,12 @@ const ProducaoModule = {
       </div>
       <section class="routing-scan-card">
         <div><strong>Expedição</strong><p>Leia o EAN da comanda grampeada na sacola. O pedido precisa estar em <b>Pronto</b>.</p></div>
-        ${this._canWrite && this._serverMode ? '<form id="delivery-scan-form" class="routing-scan-form"><input class="form-input" id="delivery-barcode" autocomplete="off" inputmode="numeric" placeholder="Aponte o leitor ou digite PB-000123" aria-label="Código da comanda"><button class="btn btn-primary" type="submit">Adicionar à rota</button></form>' : '<p>Expedição disponível para quem tem permissão para editar pedidos, no modo servidor.</p>'}
+        ${this._canWrite && this._serverMode ? `<form id="delivery-scan-form" class="routing-scan-form">
+          <input class="form-input" id="delivery-barcode" autocomplete="off" inputmode="numeric" placeholder="Leia a comanda ou digite o nº do pedido" aria-label="Código da comanda ou número do pedido" required>
+          <select id="delivery-driver" class="form-input routing-driver-select" aria-label="Motoboy"><option value="">Motoboy automático</option>
+            ${(data.drivers || []).map(driver => `<option value="${Utils.escapeHtml(driver.id)}"${driver.id === this._selectedDriverId ? ' selected' : ''}>${Utils.escapeHtml(driver.name)}</option>`).join('')}</select>
+          <button class="btn btn-primary" type="submit">Adicionar à rota</button>
+        </form>` : '<p>Expedição disponível para quem tem permissão para editar pedidos, no modo servidor.</p>'}
       </section>
       ${data.pending?.length ? `<section class="routing-pending"><strong>Aguardando motoboy disponível (${data.pending.length})</strong><div class="routing-pending-list">${data.pending.map(stop => `<span>#${stop.orderNumber} · ${Utils.escapeHtml(stop.areaLabel || 'Área')}</span>`).join('')}</div></section>` : ''}
       <div class="routing-grid">${data.routes?.length ? data.routes.map(route => this._renderRoute(route)).join('') : '<div class="operation-empty">Nenhuma rota gerada. Escaneie uma comanda de entrega pronta.</div>'}</div>`;
@@ -172,22 +187,51 @@ const ProducaoModule = {
 
   _renderRoute(route) {
     const stops = route.stops || [];
+    const labels = { rascunho:'Rascunho', confirmada:'Confirmada', em_rota:'Em rota', concluida:'Concluída', escaneado:'Separado', entregue:'Entregue', cancelado:'Cancelado' };
+    const time = value => {
+      const date = new Date(value || '');
+      return Number.isFinite(date.getTime()) ? date.toLocaleString('pt-BR', { day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit' }) : '';
+    };
+    const trail = steps => steps.filter(Boolean).map(value => Utils.escapeHtml(value)).join(' · ');
+    const safeStatus = status => labels[status] || status || '';
     const action = !this._serverMode || !this._canWrite ? '' : route.status === 'rascunho' ? `<button class="btn btn-primary btn-sm" data-route-action="confirm" data-route-id="${route.id}">Confirmar rota</button>` : route.status === 'confirmada' ? `<button class="btn btn-primary btn-sm" data-route-action="start" data-route-id="${route.id}">Iniciar rota</button>` : '';
-    return `<article class="route-card"><div class="route-card__head"><div><strong>Rota #${route.routeNumber}</strong><span>${route.driver ? Utils.escapeHtml(route.driver.name) : 'Sem motoboy'}</span></div><span class="badge badge-gold">${Utils.escapeHtml(route.status)}</span></div><p class="route-card__areas">${(route.areaKeys || []).map(area => Utils.escapeHtml(area)).join(' · ')}</p><ol class="route-card__stops">${stops.map(stop => `<li><b>#${stop.orderNumber}</b> ${Utils.escapeHtml(stop.clientName || 'Cliente')}<small>${Utils.escapeHtml(stop.areaLabel || '')}</small></li>`).join('')}</ol><div class="operation-actions">${action}${route.driver?.phone ? `<span class="route-card__phone">${Utils.escapeHtml(route.driver.phone)}</span>` : ''}</div></article>`;
+    return `<article class="route-card"><div class="route-card__head"><div><strong>Rota #${route.routeNumber}</strong><span>${route.driver ? Utils.escapeHtml(route.driver.name) : 'Sem motoboy'}</span></div><span class="badge badge-gold">${Utils.escapeHtml(safeStatus(route.status))}</span></div><small class="route-card__trace">${trail([route.algorithm === 'manual' ? 'Atribuição manual' : '', time(route.updatedAt) ? safeStatus(route.status)+' em '+time(route.updatedAt) : ''])}</small><p class="route-card__areas">${(route.areaKeys || []).map(area => Utils.escapeHtml(area)).join(' · ')}</p><ol class="route-card__stops">${stops.map(stop => `<li><b>#${stop.orderNumber}</b> ${Utils.escapeHtml(stop.clientName || 'Cliente')}<small>${trail([stop.areaLabel, safeStatus(stop.status), time(stop.scannedAt) ? 'Separado '+time(stop.scannedAt) : '', ['entregue', 'cancelado'].includes(stop.status) && time(stop.orderStatusAt) ? 'Atualizado '+time(stop.orderStatusAt) : ''])}</small></li>`).join('')}</ol><div class="operation-actions">${action}${route.driver?.phone ? `<span class="route-card__phone">${Utils.escapeHtml(route.driver.phone)}</span>` : ''}</div></article>`;
   },
 
   _bindRoutingActions() {
     document.querySelectorAll('[data-production-view]').forEach(button => button.addEventListener('click', async () => {
       this._view = button.dataset.productionView; this._render();
     }));
+    document.getElementById('delivery-driver')?.addEventListener('change', event => {
+      this._selectedDriverId = event.currentTarget.value;
+    });
     document.getElementById('delivery-scan-form')?.addEventListener('submit', async event => {
       event.preventDefault(); const input = document.getElementById('delivery-barcode'); const barcode = input?.value?.trim(); if (!barcode) return;
-      try { this._routes = await API.scanServerDeliveryBarcode(barcode); input.value = ''; UI.toast('Pedido adicionado à roteirização.', 'success'); this._render(); }
-      catch (error) { const message = error.code === 'order_not_ready' ? `Pedido ainda não está pronto (${error.details?.status || 'status atual'}).` : error.code === 'order_is_pickup' ? 'Este pedido é para retirada, não para entrega.' : error.code === 'invalid_barcode' ? 'Código inválido. Escaneie outra vez ou digite o número do pedido.' : error.code === 'order_not_found' ? 'Pedido não encontrado.' : 'Não foi possível ler esta comanda.'; UI.toast(message, 'danger'); input.select(); }
+      const driverId = document.getElementById('delivery-driver')?.value || '';
+      const button = event.currentTarget.querySelector('button[type="submit"]');
+      if (button?.disabled) return;
+      if (button) button.disabled = true;
+      try {
+        this._routes = await API.scanServerDeliveryBarcode(barcode, driverId);
+        input.value = '';
+        UI.toast(driverId ? 'Pedido atribuído ao motoboy escolhido.' : 'Pedido adicionado à roteirização.', 'success');
+        if (this._view === 'routing') this._render();
+      } catch (error) {
+        const messages = {
+          order_not_ready: `Pedido ainda não está pronto (${error.details?.status || 'status atual'}).`,
+          order_is_pickup: 'Este pedido é para retirada, não para entrega.',
+          invalid_barcode: 'Código inválido. Escaneie outra vez ou digite o número do pedido.',
+          order_not_found: 'Pedido não encontrado.',
+          driver_unavailable: 'Esse motoboy não está mais disponível. Atualize a lista.',
+          order_already_assigned: 'Este pedido está em uma rota já confirmada e não pode ser movido.',
+        };
+        UI.toast(messages[error.code] || 'Não foi possível inserir o pedido na rota.', 'danger');
+        input.select();
+      } finally { if (button) button.disabled = false; }
     });
     document.getElementById('delivery-generate')?.addEventListener('click', async () => { try { this._routes = await API.generateServerDeliveryRoutes(); this._render(); UI.toast('Rotas recalculadas por área.', 'success'); } catch { UI.toast('Não foi possível recalcular as rotas.', 'danger'); } });
     document.querySelectorAll('[data-route-action="confirm"]').forEach(button => button.addEventListener('click', async () => { try { await API.updateServerDeliveryRouteStatus(button.dataset.routeId, 'confirmada'); this._routes = await API.getServerDeliveryRoutes(); this._render(); UI.toast('Rota confirmada.', 'success'); } catch { UI.toast('Não foi possível confirmar a rota.', 'danger'); } }));
-    document.querySelectorAll('[data-route-action="start"]').forEach(button => button.addEventListener('click', async () => { try { await API.updateServerDeliveryRouteStatus(button.dataset.routeId, 'em_rota'); this._routes = await API.getServerDeliveryRoutes(); this._render(); UI.toast('Rota iniciada; pedidos marcados como saiu para entrega.', 'success'); } catch { UI.toast('Não foi possível iniciar a rota.', 'danger'); } }));
+    document.querySelectorAll('[data-route-action="start"]').forEach(button => button.addEventListener('click', async () => { try { await API.updateServerDeliveryRouteStatus(button.dataset.routeId, 'em_rota'); this._routes = await API.getServerDeliveryRoutes(); this._render(); UI.toast('Rota iniciada; pedidos marcados como saiu para entrega.', 'success'); } catch (error) { UI.toast(error.code === 'route_has_no_ready_orders' ? 'Essa rota não tem pedidos prontos para sair.' : 'Não foi possível iniciar a rota.', 'danger'); } }));
     document.getElementById('delivery-barcode')?.focus();
   },
 
@@ -233,7 +277,8 @@ const ProducaoModule = {
   },
 
   _renderCard(p) {
-    const elapsed    = this._elapsed(p.dataCriacao);
+    const timing = this._timing(p);
+    const metadata = [p.origem ? 'Origem: '+p.origem : '', p.formaPagamento ? 'Pagamento: '+p.formaPagamento : ''].filter(Boolean).join(' · ');
     const fulfillment = p.fulfillmentType === 'entrega' ? 'Entrega' : p.fulfillmentType === 'retirada' ? 'Retirada' : '';
     const next       = nextStatus(p.status,p);
     const accepting = this._serverMode && next === 'Em Produção' && ['Novo', 'Pago', 'Confirmado'].includes(p.status);
@@ -243,15 +288,16 @@ const ProducaoModule = {
       <div class="kanban-card" data-id="${p.id}">
         <div class="kanban-card__header">
           <strong>#${p.numeroPedido} — ${Utils.escapeHtml(p.clienteNome || 'Balcão')}</strong>
-          <span class="kanban-card__elapsed" data-created-at="${Utils.escapeHtml(p.dataCriacao || '')}">${elapsed}</span>
+          <span class="kanban-card__elapsed" data-created-at="${Utils.escapeHtml(p.dataCriacao || '')}" data-order-id="${Utils.escapeHtml(p.id)}" data-urgent="${timing.urgent}">${timing.label}</span>
         </div>
         ${fulfillment ? `<span class="kanban-card__fulfillment">${fulfillment}</span>` : ''}
+        ${metadata ? `<span class="kanban-card__client">${Utils.escapeHtml(metadata)}</span>` : ''}
         <ul class="kanban-card__items">${p.itens.map(item => this._renderItem(item)).join('')}</ul>
         ${p.observacoes ? `<div class="kanban-card__obs">Obs. do pedido: ${Utils.escapeHtml(p.observacoes)}</div>` : ''}
         <div class="kanban-card__footer">
           <span class="kanban-card__total">${Utils.currency(p.total)}</span>
           ${this._serverMode && this._canWrite && OrderPrinter.canReopen(p.status)
-            ? `<button type="button" class="btn btn-sm btn-ghost" data-action="comanda" data-id="${p.id}">Comanda</button>` : ''}
+            ? `<button type="button" class="btn btn-sm btn-ghost" data-action="comanda" data-id="${p.id}">Reabrir comanda</button>` : ''}
           ${this._canWrite && next
             ? `<button type="button" class="btn btn-sm btn-primary" data-action="avancar" data-id="${p.id}">${Utils.escapeHtml(nextLabel)}</button>`
             : ['Entregue', 'Concluído'].includes(p.status) ? '<span class="kanban-card__done">✓ Concluído</span>' : ''}
@@ -259,9 +305,35 @@ const ProducaoModule = {
       </div>`;
   },
 
-  _elapsed(dataCriacao) {
+  _timing(p, now = Date.now()) {
+    const limits = { Novo:10, 'Aguardando Pagamento':10, Pago:10, Confirmado:10, 'Em Produção':30, Pronto:15, 'Saiu para Entrega':45 };
+    const scheduled = Date.parse(p.agendadoPara || '');
+    const entered = ['Em Produção', 'Pronto', 'Saiu para Entrega'].includes(p.status)
+      ? (p.dataAtualizacao || p.dataCriacao) : p.dataCriacao;
+    const timestamp = Date.parse(entered || '');
+    if (Number.isFinite(scheduled) && scheduled > now && ['Novo', 'Aguardando Pagamento', 'Pago', 'Confirmado'].includes(p.status)) {
+      return { label: 'Agendado', urgent: false };
+    }
+    const since = Math.max(timestamp, Number.isFinite(scheduled) ? scheduled : -Infinity);
+    const urgent = Number.isFinite(since) && Object.hasOwn(limits, p.status) && now - since >= limits[p.status] * 60000;
+    const label = this._elapsed(Number.isFinite(since) ? since : entered, now);
+    return { label: urgent ? 'Atenção · '+label : label, urgent };
+  },
+
+  _renderAlerts() {
+    const target = document.getElementById('production-alerts');
+    if (!target) return;
+    const orders = this._pedidos();
+    const waiting = orders.filter(order => ['Novo', 'Aguardando Pagamento', 'Pago', 'Confirmado'].includes(order.status) && this._newOrderIds.has(order.id)).length;
+    const urgent = orders.filter(order => this._timing(order).urgent).length;
+    const message = [waiting ? (waiting === 1 ? '1 novo pedido aguardando análise' : waiting+' novos pedidos aguardando análise') : '',
+      urgent ? (urgent === 1 ? '1 pedido precisa de atenção' : urgent+' pedidos precisam de atenção') : ''].filter(Boolean).join(' · ');
+    if (target.textContent !== message) target.textContent = message;
+  },
+
+  _elapsed(dataCriacao, now = Date.now()) {
     try {
-      const mins = Math.floor((Date.now() - new Date(dataCriacao).getTime()) / 60000);
+      const mins = Math.floor((now - (dataCriacao == null || dataCriacao === '' ? NaN : new Date(dataCriacao).getTime())) / 60000);
       if (!Number.isFinite(mins)) return '';
       if (mins < 1)  return 'agora';
       if (mins < 60) return `${mins}min`;
@@ -277,7 +349,12 @@ const ProducaoModule = {
 
   _bindCardActions() {
     document.querySelectorAll('.kanban-card [data-action="comanda"]').forEach(btn => {
-      btn.addEventListener('click', () => OrderPrinter.reopen(btn.dataset.id));
+      btn.addEventListener('click', async () => {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try { await OrderPrinter.reopen(btn.dataset.id); }
+        finally { btn.disabled = false; }
+      });
     });
     document.querySelectorAll('.kanban-card [data-action="avancar"]').forEach(btn => {
       btn.addEventListener('click', () => this._avancar(btn.dataset.id));
@@ -381,14 +458,32 @@ const ProducaoModule = {
       this._refreshFailed = false;
       this._renderSyncStatus();
       if (JSON.stringify(this._orders) === JSON.stringify(mappedOrders)) {
+        this._initialOrdersLoaded = true;
         if (this._view === 'kanban') {
+          const ordersById = new Map(this._orders.map(order => [order.id, order]));
           document.getElementById('production-columns')?.querySelectorAll('[data-created-at]').forEach(elapsed => {
-            const label = this._elapsed(elapsed.dataset.createdAt);
-            if (label !== elapsed.textContent) elapsed.textContent = label;
+            const order = ordersById.get(elapsed.dataset.orderId);
+            if (!order) return;
+            const timing = this._timing(order);
+            if (timing.label !== elapsed.textContent) elapsed.textContent = timing.label;
+            elapsed.dataset.urgent = String(timing.urgent);
           });
+          this._renderAlerts();
         }
         return;
       }
+      if (this._initialOrdersLoaded) {
+        const currentOrderIds = new Set(mappedOrders.map(order => order.id));
+        for (const id of this._newOrderIds) {
+          if (!currentOrderIds.has(id)) this._newOrderIds.delete(id);
+        }
+        const previousIds = new Set(this._orders.map(order => order.id));
+        for (const order of mappedOrders) {
+          if (!previousIds.has(order.id) && ['Novo', 'Aguardando Pagamento', 'Pago', 'Confirmado'].includes(order.status)) this._newOrderIds.add(order.id);
+          if (!['Novo', 'Aguardando Pagamento', 'Pago', 'Confirmado'].includes(order.status)) this._newOrderIds.delete(order.id);
+        }
+      }
+      this._initialOrdersLoaded = true;
       this._orders = mappedOrders;
       if (this._view === 'kanban') this._refreshKanban();
     }).catch(error => {
