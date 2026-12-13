@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { comboPhotoUrl } from '../domain/combo-photos.js';
 import { priceOrderItems, roundMoney } from './order-pricing.js';
 import { calculateTechnicalSheetCost } from '../domain/technical-sheet-costs.js';
 import { loadCourseRecipeCosts } from './course-recipe-costs.js';
@@ -154,7 +155,7 @@ export async function listPromotions(db, { publicOnly = false, activeOnly = fals
           ? money(Math.max(0, normalEstimate - Number(promotion.discount_amount))) : null;
     const estimatedCost = costTotal === null && promotion.cmv_estimate_percent !== null && promotion.cmv_estimate_percent !== undefined
       ? money(normalEstimate * Number(promotion.cmv_estimate_percent) / 100) : costTotal === null ? null : money(costTotal);
-    return { ...promotion, stackWithCoupon: promotion.stack_with_coupon, groups: promoGroups, costComplete: costsComplete,
+    return { ...promotion, stackWithCoupon: promotion.stack_with_coupon, groups: promoGroups, photo_url: comboPhotoUrl(promotion, promoGroups), costComplete: costsComplete,
       missingCostProductIds: missingCosts, missingCostProductNames:missingCosts.map(id=>costById.get(id)?.name||id), normalPriceEstimate: money(normalEstimate),
       marginBasis:promotion.cmv_estimate_percent !== null && promotion.cmv_estimate_percent !== undefined && !costsComplete
         ? `estimativa usando CMV de referência de ${Number(promotion.cmv_estimate_percent).toFixed(1)}% aplicado ao menor preço normal; custo real pendente`

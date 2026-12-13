@@ -561,3 +561,18 @@ test('promoção de estreia: de/por riscado sem alterar o preço do ERP', () => 
   assert.doesNotMatch(client.catalogPrice({ id: 'p-br005', sale_price: 34.9 }), /<del>/);
   assert.equal(client.launchPromoBadge({ id: 'p-outro', sale_price: 10 }), '');
 });
+
+test('foto completa do combo tem prioridade e é identificada como ilustrativa', () => {
+  const { client, element } = loadClient();
+  client.products = [{ id: 'batata', photo_url: '/api/v1/public/products/batata/photo' }];
+  client.promotions = [{
+    id: 'solo', name: 'Solo Completo', rule_type: 'combo', discount_percent: 5,
+    photo_url: './assets/combos/solo-completo.webp',
+    groups: [{ name: 'Batatas', requiredQuantity: 1, products: [{ id: 'batata', salePrice: 30 }] }],
+  }];
+  client.renderPromotions();
+  const html = element('combo-catalog').innerHTML;
+  assert.match(html, /combo-image-full.*assets\/combos\/solo-completo.webp/);
+  assert.match(html, /Foto ilustrativa/);
+  assert.doesNotMatch(html, /products\/batata\/photo/);
+});
