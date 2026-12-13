@@ -534,7 +534,7 @@ test('cardápio de lançamento: nomes Joias, campeões e descrição do fricass�
   assert.match(client.displayDescription(client.products[3]), /Fricassê de frango/);
   assert.doesNotMatch(client.displayDescription(client.products[3]), /strogonoff/i);
   assert.match(client.displayDescription(client.products[2]), /450\/500g.*Serve 1 pessoa/);
-  assert.equal(client.displayName(client.products[4]), 'Ametista Gelada');
+  assert.equal(client.displayName(client.products[4]), 'Batidinha de Açaí');
   assert.equal(client.editorialLabel(client.products[2]), 'Assinatura da casa');
 });
 

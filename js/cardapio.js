@@ -157,7 +157,7 @@ const Cardapio = {
     }).join('')}`;
   },
   categoryOrder: ['Batatas Recheadas','Batidinha de Açaí','Petiscos','Drinks e Cervejas','Bebidas não Alcoólicas','Conveniência'],
-  // Cardápio de lançamento (6 potes + Ametista). O ERP é a fonte: produto
+  // Cardápio de lançamento (6 potes + batidinha). O ERP é a fonte: produto
   // inativado lá some da API pública e, portanto, daqui. Estes mapas só
   // garantem nome/subtítulo/ordem de venda dos itens que o ERP devolver.
   // regularPrice é o preço normal pós-estreia, exibido riscado; o preço
@@ -169,7 +169,7 @@ const Cardapio = {
     'p-1791993051969-f6ivs':{name:'Rubi da Casa',subtitle:'Calabresa acebolada com cheddar',regularPrice:34.9},
     'p-1791993003813-xnkj7':{name:'Ouro 18 Quilates',subtitle:'Iscas de carne aos quatro queijos',regularPrice:35.9},
     'p-1791993015540-7arr9':{name:'O Tesouro do Teodoro',subtitle:'Strogonoff de carne',regularPrice:34.9},
-    'p-aca001':{name:'Ametista Gelada',subtitle:'Batidinha de açaí 300ml',regularPrice:19.9}
+    'p-aca001':{name:'Batidinha de Açaí',subtitle:'Tradicional, Creme de Ninho, Creme de Maracujá ou Creme de Morango · 300ml',regularPrice:19.9}
   },
   launchOrder:['p-br005','p-br004','p-1791993030826-jfj9a','p-1791993051969-f6ivs','p-1791993003813-xnkj7','p-1791993015540-7arr9','p-aca001'],
   championIds:['p-br005','p-br004','p-1791993051969-f6ivs'],
@@ -187,7 +187,7 @@ const Cardapio = {
     'p-pet001':'Batata frita sequinha, dourada e crocante, perfeita para compartilhar. Escolha P (aprox. 300g) ou G (aprox. 500g).',
     'p-pet003':'Porção generosa de calabresa douradinha e acebolada, cheia de sabor para compartilhar.',
     'p-pet004':'Frango a passarinho bem temperado, dourado e frito na hora, perfeito para petiscar.',
-    'p-aca001':'Açaí batido na hora, bem gelado, em garrafinha de 300ml: natural, morango ou maracujá, com leite condensado, leite em pó, granola ou paçoca incluídos.'
+    'p-aca001':'Açaí batido na hora, bem gelado, em garrafinha de 300ml. Sabores: Tradicional, Creme de Ninho, Creme de Maracujá e Creme de Morango, com complementos incluídos.'
   },
   displayDescription(product){const custom=this.commercialDescriptions[product?.id];if(custom)return custom;return String(product?.description||'').replace(/purê de batata cremoso|purê de batata|batata amassada|batatas amassadas/gi,'batata cremosa').replace(/\s+/g,' ').replace(/\s+([,.])/g,'$1').trim()},
   editorialLabel(product){return this.launchMenu[product?.id]?.badge||(this.championIds.includes(product?.id)?'Campeão da casa':'')},
@@ -760,7 +760,7 @@ const Cardapio = {
       if(body.data.simulated){
         if(confirmationNumber)confirmationNumber.textContent='Simulação concluída';
         if(confirmationMessage)confirmationMessage.textContent=this.privatePreview
-          ? `Total simulado: ${this.money(Number(body.data.total))}.${body.data.giftApplied?' Ametista Gelada incluída na simulação.':body.data.stampGiftApplied?' A Coroa de Santa Rosa incluída na simulação.':''} Nenhum pedido ou pagamento foi criado.`
+          ? `Total simulado: ${this.money(Number(body.data.total))}.${body.data.giftApplied?' Batidinha de Açaí incluída na simulação.':body.data.stampGiftApplied?' A Coroa de Santa Rosa incluída na simulação.':''} Nenhum pedido ou pagamento foi criado.`
           : 'Checkout validado. Nenhum pedido foi gravado nem enviado ao estabelecimento.';
         document.getElementById('pix-payment')?.classList.add('hidden');
         if(trackingLink)trackingLink.classList.add('hidden');
@@ -768,7 +768,7 @@ const Cardapio = {
         this.toast('Simulação concluída. Nenhum pedido foi enviado ao ERP.');
       }else{
         if(confirmationNumber)confirmationNumber.textContent=`Pedido #${body.data.orderNumber}`;
-        if(confirmationMessage)confirmationMessage.textContent=body.data.giftApplied?'Seu pedido foi registrado com a Ametista Gelada de cortesia.':body.data.stampGiftApplied?'Seu pedido foi registrado com a A Coroa de Santa Rosa de cortesia.':'Seu pedido foi registrado.';
+        if(confirmationMessage)confirmationMessage.textContent=body.data.giftApplied?'Seu pedido foi registrado com a Batidinha de Açaí de cortesia.':body.data.stampGiftApplied?'Seu pedido foi registrado com a A Coroa de Santa Rosa de cortesia.':'Seu pedido foi registrado.';
         if(trackingLink)trackingLink.classList.remove('hidden');
         if(confirmation){confirmation.classList.remove('hidden');confirmation.scrollIntoView({behavior:'smooth',block:'center'});}
         this.toast(`Pedido #${body.data.orderNumber} recebido!`);
