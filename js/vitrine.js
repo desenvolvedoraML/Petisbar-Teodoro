@@ -258,7 +258,14 @@ if (page === 'inicio') {
     const offers = data.filter(offer => !offer.fulfillment_type || offer.fulfillment_type === 'all' || offer.fulfillment_type === mode).slice(0, 4);
     for (const offer of offers) {
       const card = link('cardapio.html#combo-catalog', '', 'vitrine-card');
+      const photo = photoFor(offer);
+      if (photo) {
+        photo.classList.add('vitrine-combo-photo');
+        photo.alt = ''; // The card has an adjacent heading with the combo name.
+        card.append(photo);
+      }
       card.append(node('strong', offer.name));
+      if (photo) card.append(node('span', 'Foto ilustrativa'));
       if (offer.description) card.append(node('span', offer.description));
       section.querySelector('.vitrine-cards').append(card);
     }

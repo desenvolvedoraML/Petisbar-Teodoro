@@ -161,11 +161,12 @@ const Cardapio = {
       const selected=[...this.combos.values()].filter(combo=>combo.promotion.id===p.id).length,groups=(p.groups||[]).map(group=>`${group.requiredQuantity} ${this.escape(group.name.toLowerCase())}`).join(' + ');
       const productPhotos = p.groups.flatMap(group => (group.products || []).map(item =>
         this.products.find(product => product.id === item.id)?.photo_url));
-      const image = productPhotos.map(photo => this.photoMarkup(photo, 'combo-image')).find(Boolean) || '';
+      const comboPhoto = this.photoMarkup(p.photo_url, 'combo-image combo-image-full');
+      const image = comboPhoto || productPhotos.map(photo => this.photoMarkup(photo, 'combo-image')).find(Boolean) || '';
       const fromPrice=p.discount_percent!=null?this.comboFromPrice(p):null;
       const priceLabel=p.discount_percent!=null?(fromPrice?`A partir de ${this.money(fromPrice)} · ${Number(p.discount_percent)}% OFF`:'Desconto aplicado nos itens escolhidos'):`A partir de ${this.money(Number(p.combo_price))}`;
       const description=String(p.description||groups).replace(/Skol[^.]*\.?/gi,'').replace(/\s{2,}/g,' ').trim();
-      return `<article class="combo-card">${image}<span class="product-category">COMBO</span><h2>${this.escape(p.name)}</h2><p>${this.escape(description)}</p><p>${groups}</p><strong>${priceLabel}</strong>${closed?'':`<button type="button" data-combo-add="${this.escape(p.id)}">${selected?`Adicionar outro · ${selected} no carrinho`:'Montar combo'}</button>`}</article>`;
+      return `<article class="combo-card">${image}<span class="product-category">COMBO</span><h2>${this.escape(p.name)}</h2>${comboPhoto?'<small class="catalog-photo-note">Foto ilustrativa</small>':''}<p>${this.escape(description)}</p><p>${groups}</p><strong>${priceLabel}</strong>${closed?'':`<button type="button" data-combo-add="${this.escape(p.id)}">${selected?`Adicionar outro · ${selected} no carrinho`:'Montar combo'}</button>`}</article>`;
     }).join('')}`;
   },
   categoryOrder: ['Batatas Recheadas','Batidinha de Açaí','Petiscos','Drinks e Cervejas','Bebidas não Alcoólicas','Conveniência'],
