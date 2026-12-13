@@ -53,7 +53,7 @@ test('preenche endereço ao consultar CEP sem substituir campos editados manualm
   assert.equal(fields.get('district').dataset.cepAutofilled, 'true');
 });
 
-test('preços do cardápio seguem o ERP nas duas modalidades e a entrega permanece grátis dentro da área',()=>{
+test('preços do cardápio seguem o ERP e a entrega cobra R$ 7,90, grátis a partir de R$ 59,90',()=>{
   const {client}=loadClient();
   client.products=[{id:'food',sale_price:20,option_groups:[]}];
   client.storefront={deliveryPriceIncreasePercent:25,deliveryZones:{zones:[{prefixo:'24230',nome:'Centro'}]}};
@@ -61,7 +61,12 @@ test('preços do cardápio seguem o ERP nas duas modalidades e a entrega permane
   assert.equal(client.productUnitPrice(client.products[0]),20);
   client.fulfillmentType='entrega';
   assert.equal(client.productUnitPrice(client.products[0]),20);
-  assert.deepEqual(JSON.parse(JSON.stringify(client.deliveryForPostalCode('24230-061'))),{fee:0,zone:'Centro'});
+  const delivery=client.deliveryForPostalCode('24230-061');
+  assert.deepEqual(JSON.parse(JSON.stringify(delivery)),{fee:7.9,freeAbove:59.9,zone:'Centro'});
+  assert.equal(client.deliveryFeeFor(59.89,delivery),7.9);
+  assert.equal(client.deliveryFeeFor(59.9,delivery),0);
+  assert.equal(client.deliveryFeeFor(120,delivery),0);
+  assert.equal(client.deliveryFeeFor(120,null),0);
   assert.equal(client.deliveryForPostalCode('24348-000'),null);
 });
 

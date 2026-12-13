@@ -106,7 +106,7 @@ const ConfiguracoesModule = {
       <p>Estas informações são publicadas no cardápio do cliente. A aba aberta se atualiza automaticamente em até 15 segundos.</p>
       ${draft ? '<p role="status">Rascunho deste navegador recuperado. Clique em “Salvar no VPS” para publicá-lo. <button type="button" class="btn btn-ghost" id="cfg-discard-draft">Descartar rascunho</button></p>' : ''}
       <label class="form-group">Pedido mínimo (R$)<input class="form-input" name="minimumOrder" type="number" min="0" step="0.01" required value="${Utils.escapeHtml(draft?.minimumOrder ?? String(s['storefront.minimumOrder'] ?? 20))}"></label>
-      <p>A entrega é grátis nas regiões atendidas. Defina os preços dos produtos no cadastro do ERP.</p>
+      <p>A taxa de entrega cobrada do cliente é definida na aba Entrega (padrão R$ 7,90, grátis a partir de R$ 59,90); retirada sem taxa.</p>
       <label class="form-group">Prazo de entrega<input class="form-input" name="deliveryTime" maxlength="80" required value="${Utils.escapeHtml(draft?.deliveryTime ?? s['storefront.deliveryTime'] ?? '')}"></label>
       <label class="form-group">Horário de funcionamento<textarea class="form-input" name="hours" readonly rows="3">${Utils.escapeHtml(s['storefront.hours'] ?? '')}</textarea></label><small>Altere os dias e horários na aba Horário. O cardápio e a aceitação dos pedidos usam essa mesma agenda.</small>
       <label class="form-group"><input name="isOpen" type="checkbox" ${(draft?.isOpen ?? s['storefront.isOpen']) ? 'checked' : ''}> Aceitar pedidos agora</label>
@@ -296,6 +296,16 @@ const ConfiguracoesModule = {
             <input type="number" class="form-input" id="cfg-taxa-pagamento" value="${Utils.paymentFeePercent(cfg)}" min="0" max="99.99" step="0.01" required style="max-width:180px">
             <small style="display:block;color:var(--text-muted);margin-top:8px">Taxa provisória de 4,91%. Ajuste conforme as condições contratadas. Usada na sugestão de preço e na margem do preço comum.</small>
           </div>
+          <div class="form-group" style="margin-bottom:var(--sp-5)">
+            <label class="form-label" for="cfg-taxa-entrega-cliente">Taxa de entrega cobrada do cliente (R$)</label>
+            <input type="number" class="form-input" id="cfg-taxa-entrega-cliente" value="${remoteZones?.customerFee ?? 7.9}" min="0" step="0.10" required style="max-width:160px">
+            <small style="display:block;color:var(--text-muted);font-size:var(--text-xs);margin-top:8px">Cobrada no checkout de entrega do site; retirada sem taxa. Padrão R$ 7,90.</small>
+          </div>
+          <div class="form-group" style="margin-bottom:var(--sp-5)">
+            <label class="form-label" for="cfg-frete-gratis-acima">Frete grátis a partir de (subtotal R$)</label>
+            <input type="number" class="form-input" id="cfg-frete-gratis-acima" value="${remoteZones?.freeAbove ?? 59.9}" min="0.01" step="0.10" required style="max-width:160px">
+            <small style="display:block;color:var(--text-muted);font-size:var(--text-xs);margin-top:8px">Pedidos de entrega com subtotal igual ou acima deste valor não pagam taxa. Padrão R$ 59,90.</small>
+          </div>
           <div class="form-group">
             <label class="form-label">Referência de custo padrão (uso interno, R$)</label>
             <input type="number" class="form-input" id="cfg-frete-padrao" value="${f.padrao ?? ''}" min="0" step="0.50" style="max-width:160px">
@@ -304,7 +314,7 @@ const ConfiguracoesModule = {
 
           <h4 style="font-weight:700;margin:var(--sp-5) 0 var(--sp-3)">Zonas de Entrega por CEP</h4>
           <p style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:var(--sp-4)">
-            Cadastre as regiões atendidas e uma referência interna de custo. O cliente verá a entrega como grátis.
+            Cadastre as regiões atendidas e uma referência interna de custo. O cliente paga a taxa de entrega definida abaixo.
           </p>
           <div id="cfg-zonas-list" style="display:flex;flex-direction:column;gap:var(--sp-2);margin-bottom:var(--sp-3)">
             ${zonas.length ? zonas.map((z, i) => `
@@ -337,13 +347,17 @@ const ConfiguracoesModule = {
     const deliveryAllocationPercent = Number(rateioValue);
     const paymentFeeValue = document.getElementById('cfg-taxa-pagamento')?.value?.trim();
     const paymentFeePercent = Number(paymentFeeValue);
-    const deliveryZones = { defaultFee: defaultValue === '' ? null : parseFloat(defaultValue), zones: zonas };
+    const customerFeeValue = Number(document.getElementById('cfg-taxa-entrega-cliente')?.value);
+    if (!Number.isFinite(customerFeeValue) || customerFeeValue < 0) throw new Error('Informe uma taxa de entrega do cliente válida.');
+    const freeAboveValue = Number(document.getElementById('cfg-frete-gratis-acima')?.value);
+    if (!Number.isFinite(freeAboveValue) || freeAboveValue <= 0) throw new Error('Informe um valor válido para frete grátis.');
+    const deliveryZones = { defaultFee: defaultValue === '' ? null : parseFloat(defaultValue), customerFee: customerFeeValue, freeAbove: freeAboveValue, zones: zonas };
     cfg.frete = { padrao: deliveryZones.defaultFee, zonas };
     if (zonas.some(z=>!/^\d{1,8}$/.test(z.prefixo)||!Number.isFinite(z.valor)||z.valor<0)) throw new Error('Revise os prefixos e valores das zonas.');
     if (rateioValue === '' || !Number.isFinite(deliveryAllocationPercent) || deliveryAllocationPercent < 0 || deliveryAllocationPercent > 90) throw new Error('Informe um rateio de entrega entre 0% e 90%.');
     if (!paymentFeeValue || !Number.isFinite(paymentFeePercent) || paymentFeePercent < 0 || paymentFeePercent >= 100) throw new Error('Informe uma taxa de pagamento entre 0% e 99,99%.');
     await this._persist({...cfg,'storefront.deliveryZones':deliveryZones,'pricing.deliveryAllocationPercent':deliveryAllocationPercent,'pricing.paymentFeePercent':paymentFeePercent});
-    UI.toast('Custos de entrega e rateio salvos.', 'success');
+    UI.toast('Taxa, custos de entrega e rateio salvos.', 'success');
   },
 
   _adicionarZona() {
