@@ -71,7 +71,7 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
       }[item.productId]||[];
       if(Object.keys(selected).some(key=>!allowed.includes(key)&&key!=='flavoredIce'))optionErrors.push('product_options_invalid');
       if(required.some(key=>!selected[key]))optionErrors.push('product_options_required');
-      if(['p-drk010','p-drk011'].includes(item.productId)&&selected.size&&selected.size!=='300ml')optionErrors.push('product_options_invalid');
+      if(['p-drk010','p-drk011'].includes(item.productId)&&selected.size&&selected.size!=='500ml')optionErrors.push('product_options_invalid');
       if(['p-pet001','p-pet002','p-pet006','p-pet007'].includes(item.productId)&&selected.size&&!['P','G'].includes(selected.size))optionErrors.push('product_options_invalid');
       if(selected.flavor&&!['natural','morango','maracuja'].includes(selected.flavor))optionErrors.push('product_options_invalid');
       if(selected.sodaFlavor&&!['coca-cola','guarana','sprite'].includes(selected.sodaFlavor))optionErrors.push('product_options_invalid');

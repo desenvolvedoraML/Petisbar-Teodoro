@@ -142,7 +142,7 @@ export default async function publicOrderRoutes(app) {
       option_prices:product.id==='p-drk001' ? {flavors:{morango:prices['p-drk002'],maracuja:prices['p-drk003']}}
         : product.id==='p-pet001' ? {G:prices['p-pet006']}
         : product.id==='p-pet002' ? {G:prices['p-pet007'],drinks:{'coca-cola':prices['p-ref005'],guarana:prices['p-ref002'],agua:prices['p-agu001']}}
-        : product.id==='p-drk010' ? {'300ml':prices['p-drk012'],montagem:{casa:prices['p-drk012'],smirnoff:prices['p-drk013'],whisky:prices['p-drk014'],gin:prices['p-drk015']}}
+        : product.id==='p-drk010' ? {'500ml':prices['p-drk012'],montagem:{casa:prices['p-drk012'],smirnoff:prices['p-drk013'],whisky:prices['p-drk014'],gin:prices['p-drk015']}}
         : product.id==='p-ref001' ? {soda:{'coca-cola':prices['p-ref005'],guarana:prices['p-ref002'],sprite:prices['p-ref003']}} : null,
     }))};
   });
