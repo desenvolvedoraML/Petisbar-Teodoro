@@ -307,6 +307,11 @@ test('Caipirinha aparece uma vez e aceita sabores diferentes no mesmo carrinho',
     : [{ id: 'p-drk001', name: 'Caipirinha', category: 'Drinks', description: 'Escolha o sabor', sale_price: 15.9, current_stock: null, option_prices: { flavors: { morango: 16.9, maracuja: 17.9 } } }];
   await client.refresh();
   const drink = client.products[0];
+  client.fulfillmentType = 'entrega';
+  client.renderCatalog();
+  assert.doesNotMatch(element('catalog').innerHTML, /<h2>Caipirinha<\/h2>/);
+  client.fulfillmentType = 'retirada';
+  client.renderCatalog();
   assert.equal((element('catalog').innerHTML.match(/<h2>Caipirinha<\/h2>/g) || []).length, 1);
   assert.deepEqual([...client.customizationConfig(drink).groups[0].options].map(option => option[0]), ['natural', 'morango', 'maracuja']);
   assert.equal(client.productUnitPrice(drink, { flavor: 'natural' }), 15.9);

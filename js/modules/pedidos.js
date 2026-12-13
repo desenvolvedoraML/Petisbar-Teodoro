@@ -207,6 +207,10 @@ const PedidosModule = {
   },
 
   _bindToolbar() {
+    VendaBalcao.bind(this._serverMode && this._canWrite,data=>{
+      this._serverOrders=[this._mapServerOrder(data),...this._serverOrders.filter(order=>order.id!==data.id)];
+      this._render();
+    });
     const button = document.getElementById('btn-novo-pedido');
     if (!button) return;
     if (!this._canWrite) {
