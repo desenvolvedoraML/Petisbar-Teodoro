@@ -161,7 +161,7 @@ test('whisky do copão só pode ser escolhido para retirada, inclusive com opç�
   const updatedClient={async query(sql){return sql.includes('active=true')
     ?{rows:[{id:'p-drk010',name:'Copão',category:'Drinks',sale_price:'30.00',current_stock:5,option_groups:[explicitlyAvailable]}]}
     :{rows:[]};}};
-  assert.equal((await priceOrderItems(updatedClient,item,{fulfillmentType:'entrega'})).items[0].unitPrice,30);
+  assert.deepEqual(await priceOrderItems(updatedClient,item,{fulfillmentType:'entrega'}),{error:'product_unavailable_for_fulfillment'});
 });
 
 test('whisky do copão continua restrito em cadastros antigos sem grupos de opções',async()=>{
@@ -172,6 +172,16 @@ test('whisky do copão continua restrito em cadastros antigos sem grupos de opç
   assert.deepEqual(await priceOrderItems(client,item,{fulfillmentType:'entrega'}),{error:'product_unavailable_for_fulfillment'});
   const pickup=await priceOrderItems(client,item,{fulfillmentType:'retirada'});
   assert.equal(pickup.items[0].unitPrice,45);
+});
+
+test('copão 300ml custa R$ 10 na retirada e é recusado na entrega',async()=>{
+  const client={async query(sql,params){return sql.includes('active=true')
+    ?{rows:[{id:'p-drk010',name:'Copão',category:'Drinks',sale_price:'19.90',current_stock:5,option_groups:[]}]}
+    :{rows:[{id:'p-drk012',sale_price:'10.00',current_stock:null}].filter(row=>params[0].includes(row.id))};}};
+  const item=[{productId:'p-drk010',quantity:1,options:{size:'300ml',beverage:'vodka',iceFlavor:'coco'}}];
+  assert.deepEqual(await priceOrderItems(client,item,{fulfillmentType:'entrega'}),{error:'product_unavailable_for_fulfillment'});
+  const pickup=await priceOrderItems(client,item,{fulfillmentType:'retirada'});
+  assert.equal(pickup.items[0].unitPrice,10);
 });
 
 test('Caipirinha não aceita preço ausente para sabor adicional', async () => {

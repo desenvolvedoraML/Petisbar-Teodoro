@@ -225,11 +225,29 @@ test('modalidade inicial filtra promoções e opções de retirada sem depender 
   ]}]};
   assert.equal(client.productAvailableForMode(copao,{beverage:'whisky'},'retirada'),true);
   assert.equal(client.productAvailableForMode(copao,{beverage:'whisky'},'entrega'),false);
-  assert.equal(client.productAvailableForMode(copao,{beverage:'vodka'},'entrega'),true);
-  assert.equal(client.productAvailableForMode({...copao,option_groups:[{key:'beverage',options:[{value:'whisky',fulfillmentType:null}]}]},{beverage:'whisky'},'entrega'),true);
+  assert.equal(client.productAvailableForMode(copao,{beverage:'vodka'},'entrega'),false);
+  assert.equal(client.productAvailableForMode(copao,{beverage:'vodka'},'retirada'),true);
+  assert.equal(client.productAvailableForMode({...copao,option_groups:[{key:'beverage',options:[{value:'whisky',fulfillmentType:null}]}]},{beverage:'whisky'},'entrega'),false);
   client.fulfillmentType='entrega';
   client.promotions=[{code:'TODOS',active:true},{code:'RETIRADA',fulfillment_type:'retirada'},{code:'ENTREGA',fulfillment_type:'entrega'}];
   assert.deepEqual([...client.promotionsForMode()].map(promotion=>promotion.code),['TODOS','ENTREGA']);
+});
+
+test('copão anuncia a partir de R$ 10 somente na retirada e some da entrega',()=>{
+  const {client,element}=loadClient();
+  const copao={id:'p-drk010',name:'Copão',category:'Drinks',description:'Copão',sale_price:19.9,current_stock:5,option_prices:{'300ml':10,'700ml':24.9}};
+  client.products=[copao];
+  client.apiActive=true;
+  client.storefront={isOpen:true};
+  client.fulfillmentType='retirada';
+  assert.match(client.catalogPrice(copao),/A partir de R\$\s?10/);
+  assert.equal(client.productUnitPrice(copao,{size:'300ml'}),10);
+  client.renderCatalog();
+  assert.match(element('catalog').innerHTML,/Copão/);
+  client.fulfillmentType='entrega';
+  assert.doesNotMatch(client.catalogPrice(copao),/A partir de/);
+  client.renderCatalog();
+  assert.doesNotMatch(element('catalog').innerHTML,/Copão/);
 });
 
 test('Batata Frita aparece uma vez e oferece P 300g e G 500g', async () => {

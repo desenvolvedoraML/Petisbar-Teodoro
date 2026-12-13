@@ -43,6 +43,7 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
   for(const item of requested){
     const product=products.get(item.productId), groups=Array.isArray(product.option_groups)?product.option_groups:[];
     const selected=item.options||{};
+    if(fulfillmentType==='entrega'&&['p-drk010','p-drk011'].includes(product.id))optionErrors.push('product_unavailable_for_fulfillment');
     if(groups.length){
       const keys=new Set(groups.map(group=>group.key));
       if(Object.keys(selected).some(key=>!keys.has(key)&&key!=='flavoredIce')){optionErrors.push('product_options_invalid');continue;}
@@ -70,7 +71,7 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
       }[item.productId]||[];
       if(Object.keys(selected).some(key=>!allowed.includes(key)&&key!=='flavoredIce'))optionErrors.push('product_options_invalid');
       if(required.some(key=>!selected[key]))optionErrors.push('product_options_required');
-      if(item.productId==='p-drk010'&&selected.size&&!['500ml','700ml'].includes(selected.size))optionErrors.push('product_options_invalid');
+      if(item.productId==='p-drk010'&&selected.size&&!['300ml','500ml','700ml'].includes(selected.size))optionErrors.push('product_options_invalid');
       if(['p-pet001','p-pet002','p-pet006','p-pet007'].includes(item.productId)&&selected.size&&!['P','G'].includes(selected.size))optionErrors.push('product_options_invalid');
       if(selected.flavor&&!['natural','morango','maracuja'].includes(selected.flavor))optionErrors.push('product_options_invalid');
       if(selected.sodaFlavor&&!['coca-cola','guarana','sprite'].includes(selected.sodaFlavor))optionErrors.push('product_options_invalid');
@@ -90,6 +91,7 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
     ...(item.productId === 'p-pet001' && item.options?.size === 'G' ? ['p-pet006'] : []),
     ...(item.productId === 'p-pet002' && item.options?.size === 'G' ? ['p-pet007'] : []),
     ...(['p-drk010', 'p-drk011'].includes(item.productId) && item.options?.size === '700ml' ? ['p-drk011'] : []),
+    ...(['p-drk010', 'p-drk011'].includes(item.productId) && item.options?.size === '300ml' ? ['p-drk012'] : []),
     ...(item.productId === 'p-pet002' && drinkIds[item.options?.drink] ? [drinkIds[item.options.drink]] : []),
     ...(item.productId === 'p-ref001' && sodaIds[item.options?.sodaFlavor] ? [sodaIds[item.options.sodaFlavor]] : []),
   ])])];
@@ -118,6 +120,7 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
     if (!groups.length && product.id === 'p-pet001' && item.options?.size === 'G') unitPrice = optionPrices.get('p-pet006');
     if (!groups.length && product.id === 'p-pet002' && item.options?.size === 'G') unitPrice = optionPrices.get('p-pet007');
     if (!groups.length && ['p-drk010', 'p-drk011'].includes(product.id) && item.options?.size === '700ml') unitPrice = optionPrices.get('p-drk011');
+    if (!groups.length && ['p-drk010', 'p-drk011'].includes(product.id) && item.options?.size === '300ml') unitPrice = optionPrices.get('p-drk012');
     if (!groups.length && product.id === 'p-pet002' && drinkIds[item.options?.drink]) unitPrice += optionPrices.get(drinkIds[item.options.drink]);
     if (!groups.length && product.id === 'p-ref001' && sodaIds[item.options?.sodaFlavor]) unitPrice = optionPrices.get(sodaIds[item.options.sodaFlavor]);
     unitPrice = roundMoney(unitPrice);
