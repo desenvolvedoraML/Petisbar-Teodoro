@@ -131,19 +131,20 @@ if (page && !privatePreview) {
   });
 }
 
-function productPhoto(value) {
+function productPhoto(value, { allowCombo = false } = {}) {
   if (!value) return null;
   try {
     const url = new URL(String(value).replace(/^\.\.\//, './'), root);
-    if (url.origin === root.origin && /\/assets\/(?!catalogo\/)/.test(url.pathname)) return null;
+    const comboAsset = allowCombo && /^\.\/assets\/combos\/[a-z0-9-]+\.webp$/.test(value);
+    if (url.origin === root.origin && /\/assets\/(?!catalogo\/)/.test(url.pathname) && !comboAsset) return null;
     if (location.hostname.endsWith('github.io') && url.pathname.startsWith('/api/v1/')) return apiUrl(url.pathname.slice('/api/v1'.length) + url.search);
     if (url.protocol === 'https:' || url.origin === root.origin) return url;
   } catch {}
   return null;
 }
 
-function photoFor(product) {
-  const url = productPhoto(product.photo_url);
+function photoFor(product, options) {
+  const url = productPhoto(product.photo_url, options);
   if (!url) return null;
   const photo = node('img');
   photo.src = url;
@@ -258,7 +259,7 @@ if (page === 'inicio') {
     const offers = data.filter(offer => !offer.fulfillment_type || offer.fulfillment_type === 'all' || offer.fulfillment_type === mode).slice(0, 4);
     for (const offer of offers) {
       const card = link('cardapio.html#combo-catalog', '', 'vitrine-card');
-      const photo = photoFor(offer);
+      const photo = photoFor(offer, { allowCombo: true });
       if (photo) {
         photo.classList.add('vitrine-combo-photo');
         photo.alt = ''; // The card has an adjacent heading with the combo name.
