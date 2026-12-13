@@ -104,9 +104,24 @@ const Cardapio = {
     gate.classList.toggle('hidden', !showGate);
     if (showGate && wasHidden) gate.querySelector('button')?.focus?.();
   },
+  launchPromo(product) {
+    const regular = Number(this.launchMenu?.[product?.id]?.regularPrice);
+    const price = this.productUnitPrice(product);
+    return Number.isFinite(regular) && Number.isFinite(price) && price < regular
+      ? { regular, price }
+      : null;
+  },
+  launchPromoBadge(product) {
+    return this.launchPromo(product)
+      ? '<em class="product-badge launch-promo-badge">Promoção de estreia</em>'
+      : '';
+  },
   catalogPrice(product) {
     const price = this.productUnitPrice(product);
-    return Number.isFinite(price) ? this.money(price) : 'Consulte o preço';
+    if (!Number.isFinite(price)) return 'Consulte o preço';
+    const promo = this.launchPromo(product);
+    if (!promo) return this.money(price);
+    return `<span class="launch-price"><del>${this.money(promo.regular)}</del><strong>${this.money(promo.price)}</strong></span>`;
   },
   renderStorefront(){
     const data=this.storefront||{};
@@ -144,14 +159,16 @@ const Cardapio = {
   // Cardápio de lançamento (6 potes + Ametista). O ERP é a fonte: produto
   // inativado lá some da API pública e, portanto, daqui. Estes mapas só
   // garantem nome/subtítulo/ordem de venda dos itens que o ERP devolver.
+  // regularPrice é o preço normal pós-estreia, exibido riscado; o preço
+  // cobrado continua sendo o sale_price do ERP (promoção de estreia).
   launchMenu:{
-    'p-br005':{name:'O Diamante da Temporada',subtitle:'Carne seca cremosa',badge:'Assinatura da casa'},
-    'p-br004':{name:'A Coroa de Santa Rosa',subtitle:'Strogonoff de frango'},
-    'p-1791993030826-jfj9a':{name:'O Cofre da Casa',subtitle:'Fricassê de frango'},
-    'p-1791993051969-f6ivs':{name:'Rubi da Casa',subtitle:'Calabresa acebolada com cheddar'},
-    'p-1791993003813-xnkj7':{name:'Ouro 18 Quilates',subtitle:'Iscas de carne aos quatro queijos'},
-    'p-1791993015540-7arr9':{name:'O Tesouro do Teodoro',subtitle:'Strogonoff de carne'},
-    'p-aca001':{name:'Ametista Gelada',subtitle:'Batidinha de açaí 300ml'}
+    'p-br005':{name:'O Diamante da Temporada',subtitle:'Carne seca cremosa',badge:'Assinatura da casa',regularPrice:34.9},
+    'p-br004':{name:'A Coroa de Santa Rosa',subtitle:'Strogonoff de frango',regularPrice:35.9},
+    'p-1791993030826-jfj9a':{name:'O Cofre da Casa',subtitle:'Fricassê de frango',regularPrice:32.9},
+    'p-1791993051969-f6ivs':{name:'Rubi da Casa',subtitle:'Calabresa acebolada com cheddar',regularPrice:34.9},
+    'p-1791993003813-xnkj7':{name:'Ouro 18 Quilates',subtitle:'Iscas de carne aos quatro queijos',regularPrice:35.9},
+    'p-1791993015540-7arr9':{name:'O Tesouro do Teodoro',subtitle:'Strogonoff de carne',regularPrice:34.9},
+    'p-aca001':{name:'Ametista Gelada',subtitle:'Batidinha de açaí 300ml',regularPrice:19.9}
   },
   launchOrder:['p-br005','p-br004','p-1791993030826-jfj9a','p-1791993051969-f6ivs','p-1791993003813-xnkj7','p-1791993015540-7arr9','p-aca001'],
   championIds:['p-br005','p-br004','p-1791993051969-f6ivs'],
@@ -178,7 +195,7 @@ const Cardapio = {
   setFulfillmentMode(mode){if(!['retirada','entrega'].includes(mode))return false;const lines=[...this.cartData().map(item=>({product:item.product,options:item.options})),...this.comboLines().filter(item=>item.product).map(item=>({product:item.product,options:item.options}))];if(lines.some(item=>!this.productAvailableForMode(item.product,item.options,mode))){this.toast('O copão com whisky está disponível somente para retirada. Remova essa opção do pedido para escolher entrega.');return false}if(mode!==this.fulfillmentType&&(this.pendingCustomization||this.pendingCombo))this.closeCustomization();this.fulfillmentType=mode;try{if(!this.privatePreview)sessionStorage.setItem('petisbar.fulfillmentType',mode)}catch{}document.querySelectorAll('[name="fulfillment"]').forEach(input=>input.checked=input.value===mode);document.getElementById('fulfillment-mode-gate')?.classList.add('hidden');const banner=document.getElementById('fulfillment-mode-banner');if(banner){banner.classList.remove('hidden');banner.querySelector('[data-mode-current]').textContent=mode==='retirada'?'Retirada':'Entrega';banner.querySelectorAll('[data-fulfillment-mode]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.fulfillmentMode===mode)))}this.renderPromotions();this.renderFeatured();this.renderCatalog();this.decoratePromotionPrices();if(this.coupon)this.clearCoupon('Modalidade alterada. Aplique o cupom novamente.');if(this.cart.size||this.combos.size)this.refreshQuote();else this.renderCheckout();return true},
   productPromotion(product){const promotion=this.promotionsForMode().find(item=>item.active&&item.rule_type==='percentage'&&Number(item.discount_percent)>0&&item.products?.some(candidate=>candidate.id===product?.id));if(!promotion)return null;const normal=this.productUnitPrice(product),discount=Number(promotion.discount_percent),final=normal*(1-discount/100);return Number.isFinite(normal)&&Number.isFinite(final)?{discount,normal,final}:null},
   productNotice(product){const description=this.displayDescription(product),category=String(product?.category||'').trim().toLocaleUpperCase('pt-BR');if(/leite|requeijão|muçarela|cheddar|parmesão|queijo/i.test(description)||category==='BATATAS RECHEADAS'||category==='AÇAÍ')return'Pode conter leite e derivados. Consulte o estabelecimento sobre alergênicos.';if(['DRINKS','CERVEJAS'].includes(category))return'Bebida alcoólica. Venda proibida para menores de 18 anos.';return''},
-  renderFeatured(){const element=document.getElementById('featured-catalog');if(!element)return;const products=this.featuredProducts();if(!products.length){element.classList.add('hidden');element.innerHTML='';return}element.classList.remove('hidden');element.innerHTML=`<div class="section-heading"><div><span class="product-category">CAMPEÕES DA CASA</span><h2>Para começar</h2></div><span>Pote de 450/500g, serve 1 pessoa</span></div><div class="featured-grid">${products.map(product=>{const unavailable=this.stockLimit(product)<=0,closed=this.storeClosed();return `<article class="featured-card">${this.photoMarkup(product.photo_url,'featured-image')}<div><span class="product-category">${this.escape(this.categoryLabel(product.category,product))}</span><strong>${this.escape(this.displayName(product))}</strong>${this.displaySubtitle(product)?`<small>${this.escape(this.displaySubtitle(product))}</small>`:''}<small>${this.escape(this.displayDescription(product))}</small>${this.isReferencePhoto(product.photo_url)?'<small>Foto ilustrativa</small>':''}<span>${this.catalogPrice(product)}</span>${closed?'':`<button type="button" data-featured-add="${this.escape(product.id)}" ${unavailable?'disabled':''}>${unavailable?'Indisponível':'Adicionar'}</button>`}</div></article>`}).join('')}</div>`},
+  renderFeatured(){const element=document.getElementById('featured-catalog');if(!element)return;const products=this.featuredProducts();if(!products.length){element.classList.add('hidden');element.innerHTML='';return}element.classList.remove('hidden');element.innerHTML=`<div class="section-heading"><div><span class="product-category">CAMPEÕES DA CASA</span><h2>Para começar</h2></div><span>Pote de 450/500g, serve 1 pessoa</span></div><div class="featured-grid">${products.map(product=>{const unavailable=this.stockLimit(product)<=0,closed=this.storeClosed();return `<article class="featured-card">${this.photoMarkup(product.photo_url,'featured-image')}<div><span class="product-category">${this.escape(this.categoryLabel(product.category,product))}</span><strong>${this.escape(this.displayName(product))}</strong>${this.displaySubtitle(product)?`<small>${this.escape(this.displaySubtitle(product))}</small>`:''}<small>${this.escape(this.displayDescription(product))}</small>${this.isReferencePhoto(product.photo_url)?'<small>Foto ilustrativa</small>':''}${this.launchPromoBadge(product)}<span>${this.catalogPrice(product)}</span>${closed?'':`<button type="button" data-featured-add="${this.escape(product.id)}" ${unavailable?'disabled':''}>${unavailable?'Indisponível':'Adicionar'}</button>`}</div></article>`}).join('')}</div>`},
   setLoyaltyAvailable(available){
     this.loyaltyAvailable=available;
     const row=document.getElementById('loyalty-row'),input=document.getElementById('use-loyalty');
@@ -447,10 +464,10 @@ const Cardapio = {
         ${comparison ? `<p class="customization-help fries-size-help">${product.id==='p-pet002'?'O peso inclui o cheddar e o bacon da receita. ':''}Preços da porção sem promoções, bebidas ou adicionais.</p>` : ''}
       </fieldset>`;
     }).join('');
-    document.getElementById('customization-title').textContent = product.name;
+    document.getElementById('customization-title').textContent = this.displayName(product);
     document.getElementById('customization-content').innerHTML = `<div class="customization-intro">
       ${this.photoMarkup(product.photo_url, 'customization-image')}
-      <div><strong>${this.escape(product.name)}</strong><span>${this.money(this.productUnitPrice(product))} · escolha como você prefere</span></div>
+      <div><strong>${this.escape(this.displayName(product))}</strong>${this.launchPromoBadge(product)}<span>${this.catalogPrice(product)} · escolha como você prefere</span></div>
       </div>${groups}<p class="customization-help">As opções escolhidas aparecem junto ao item no pedido.</p>`;
   },
   readCustomization(){const pending=this.pendingCustomization;if(!pending)return null;const options={};for(const group of pending.config.groups){const type=group.type||'radio';const inputs=[...document.querySelectorAll(`input[name="custom-${group.key}"]`)];const selected=inputs.filter(input=>input.checked).map(input=>input.value);if(group.required&&!selected.length){this.toast(`Escolha: ${group.label}.`);return null}if(selected.length)options[group.key]=type==='checkbox'?selected:selected[0]}return options},
@@ -475,10 +492,10 @@ const Cardapio = {
       const launch=p=>{const i=this.launchOrder.indexOf(p.id);return i<0?999:i};
       return ((rank(a)<0?999:rank(a))-(rank(b)<0?999:rank(b)))||(launch(a)-launch(b));
     });
-    document.getElementById('catalog').innerHTML=list.length?list.map(p=>{const q=this.qty(p.id),stock=this.stockLimit(p),unavailable=stock<=0,label=this.editorialLabel(p),notice=this.productNotice(p),category=this.categoryLabel(p.category,p),meta=unavailable?'Indisponível':'Disponível';return `<article class="product-card ${q?'selected':''}">${this.photoMarkup(p.photo_url,'product-image')}<div class="product-info"><div class="product-title-row"><span class="product-category">${this.escape(category)}</span>${label?`<em class="product-badge">${label}</em>`:''}</div><h2>${this.escape(this.displayName(p))}</h2>${this.displaySubtitle(p)?`<p class="product-subtitle">${this.escape(this.displaySubtitle(p))}</p>`:''}<p class="product-description">${this.escape(this.displayDescription(p))}</p>${this.isReferencePhoto(p.photo_url)?'<small class="catalog-photo-note">Foto ilustrativa</small>':''}${notice?`<p class="allergen-note">${this.escape(notice)}</p>`:''}${closed?'':`<small class="availability-note">${meta}</small>`}<div class="product-footer"><span class="product-price">${this.catalogPrice(p)}</span>${closed?'':`<div class="qty-control" aria-label="Quantidade"><button data-action="dec" data-id="${this.escape(p.id)}" ${q?'':'disabled'} aria-label="Diminuir">−</button><output>${q}</output><button data-action="inc" data-id="${this.escape(p.id)}" ${unavailable||q>=stock?'disabled':''} aria-label="Adicionar">Adicionar</button></div>`}</div></div></article>`}).join(''):'<div class="catalog-empty">Nenhum produto encontrado.</div>';
+    document.getElementById('catalog').innerHTML=list.length?list.map(p=>{const q=this.qty(p.id),stock=this.stockLimit(p),unavailable=stock<=0,label=this.editorialLabel(p),notice=this.productNotice(p),category=this.categoryLabel(p.category,p),meta=unavailable?'Indisponível':'Disponível';return `<article class="product-card ${q?'selected':''}">${this.photoMarkup(p.photo_url,'product-image')}<div class="product-info"><div class="product-title-row"><span class="product-category">${this.escape(category)}</span>${label?`<em class="product-badge">${label}</em>`:''}${this.launchPromoBadge(p)}</div><h2>${this.escape(this.displayName(p))}</h2>${this.displaySubtitle(p)?`<p class="product-subtitle">${this.escape(this.displaySubtitle(p))}</p>`:''}<p class="product-description">${this.escape(this.displayDescription(p))}</p>${this.isReferencePhoto(p.photo_url)?'<small class="catalog-photo-note">Foto ilustrativa</small>':''}${notice?`<p class="allergen-note">${this.escape(notice)}</p>`:''}${closed?'':`<small class="availability-note">${meta}</small>`}<div class="product-footer"><span class="product-price">${this.catalogPrice(p)}</span>${closed?'':`<div class="qty-control" aria-label="Quantidade"><button data-action="dec" data-id="${this.escape(p.id)}" ${q?'':'disabled'} aria-label="Diminuir">−</button><output>${q}</output><button data-action="inc" data-id="${this.escape(p.id)}" ${unavailable||q>=stock?'disabled':''} aria-label="Adicionar">Adicionar</button></div>`}</div></div></article>`}).join(''):'<div class="catalog-empty">Nenhum produto encontrado.</div>';
   },
-  decoratePromotionPrices(){if(typeof document.querySelectorAll!=='function')return;document.querySelectorAll('#catalog .product-card').forEach(card=>{const title=card.querySelector('h2')?.textContent,product=this.products.find(item=>item.name===title),promo=this.productPromotion(product);if(!product||!promo)return;const price=card.querySelector('.product-price');if(price)price.innerHTML=`<span class="price-promo"><em>-${promo.discount}%</em><del>${this.money(promo.normal)}</del><strong>${this.money(promo.final)}</strong></span>`})},
-  decorateCustomizationPromotion(){const product=this.pendingCustomization?.product,promo=this.productPromotion(product),target=document.querySelector('.customization-intro span');if(!promo||!target)return;target.innerHTML=`<span class="price-promo"><em>-${promo.discount}%</em><del>${this.money(promo.normal)}</del><strong>${this.money(promo.final)}</strong></span> · escolha como você prefere`},
+  decoratePromotionPrices(){if(typeof document.querySelectorAll!=='function')return;document.querySelectorAll('#catalog .product-card').forEach(card=>{const title=card.querySelector('h2')?.textContent,product=this.products.find(item=>this.displayName(item)===title),promo=this.launchPromo(product)?null:this.productPromotion(product);if(!product||!promo)return;const price=card.querySelector('.product-price');if(price)price.innerHTML=`<span class="price-promo"><em>-${promo.discount}%</em><del>${this.money(promo.normal)}</del><strong>${this.money(promo.final)}</strong></span>`})},
+  decorateCustomizationPromotion(){const product=this.pendingCustomization?.product,promo=this.launchPromo(product)?null:this.productPromotion(product),target=document.querySelector('.customization-intro span');if(!promo||!target)return;target.innerHTML=`<span class="price-promo"><em>-${promo.discount}%</em><del>${this.money(promo.normal)}</del><strong>${this.money(promo.final)}</strong></span> · escolha como você prefere`},
   cartData(){return [...this.cart].map(([key,quantity])=>({key,product:this.products.find(p=>p.id===this.cartProductId(key)),quantity,options:this.productOptions.get(key)||{}})).filter(i=>i.product)},
   comboData(){return [...this.combos.values()]},
   comboLines(){return this.comboData().flatMap(combo=>combo.selections.flatMap(group=>group.items.map(item=>({...item,product:this.products.find(product=>product.id===item.productId),promotion:combo.promotion,groupId:group.groupId,groupName:combo.promotion.groups.find(groupInfo=>groupInfo.id===group.groupId)?.name}))))},
