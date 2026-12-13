@@ -9,7 +9,6 @@ export function stockComponents(item){
     if(id==='p-drk001'&&item.options?.flavor==='maracuja')id='p-drk003';
     if(id==='p-pet001'&&item.options?.size==='G')id='p-pet006';
     if(id==='p-pet002'&&item.options?.size==='G')id='p-pet007';
-    if(id==='p-drk010'&&item.options?.size==='700ml')id='p-drk011';
     if(id==='p-ref001'&&item.options?.sodaFlavor)id=({'coca-cola':'p-ref005',guarana:'p-ref002',sprite:'p-ref003'})[item.options.sodaFlavor]||id;
   }
   const result=[{productId:id,quantity:Number(item.quantity)}];

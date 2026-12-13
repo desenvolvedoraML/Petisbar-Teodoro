@@ -235,13 +235,19 @@ test('modalidade inicial filtra promoções e opções de retirada sem depender 
 
 test('copão anuncia a partir de R$ 10 somente na retirada e some da entrega',()=>{
   const {client,element}=loadClient();
-  const copao={id:'p-drk010',name:'Copão',category:'Drinks',description:'Copão',sale_price:19.9,current_stock:5,option_prices:{'300ml':10,'700ml':24.9}};
+  const copao={id:'p-drk010',name:'Copão',category:'Drinks',description:'Copão',sale_price:19.9,current_stock:5,option_prices:{'300ml':10,montagem:{casa:10,smirnoff:14.9,whisky:17.9,gin:14.9}}};
   client.products=[copao];
   client.apiActive=true;
   client.storefront={isOpen:true};
   client.fulfillmentType='retirada';
   assert.match(client.catalogPrice(copao),/A partir de R\$\s?10/);
-  assert.equal(client.productUnitPrice(copao,{size:'300ml'}),10);
+  assert.equal(client.productUnitPrice(copao,{beverage:'casa'}),10);
+  assert.equal(client.productUnitPrice(copao,{beverage:'smirnoff'}),14.9);
+  assert.equal(client.productUnitPrice(copao,{beverage:'whisky'}),17.9);
+  assert.equal(client.productUnitPrice(copao,{beverage:'gin'}),14.9);
+  const config=client.customizationConfig(copao);
+  assert.deepEqual([...config.groups.map(group=>group.key)],['beverage','iceFlavor']);
+  assert.deepEqual([...config.groups[1].options.map(option=>option[0])],['coco','maracuja','morango']);
   client.renderCatalog();
   assert.match(element('catalog').innerHTML,/Copão/);
   client.fulfillmentType='entrega';
