@@ -153,6 +153,16 @@ const API = {
     })).data;
   },
 
+  async getServerDeliveryMap() {
+    return (await this._request('/delivery/map')).data;
+  },
+
+  async dispatchServerDelivery(orderIds, driverId) {
+    return (await this._request('/delivery/dispatch', {
+      method: 'POST', body: JSON.stringify({ orderIds, driverId: driverId || null }),
+    })).data;
+  },
+
   async getServerProducts() {
     return (await this._request('/products')).data.map(this._mapServerProduct);
   },

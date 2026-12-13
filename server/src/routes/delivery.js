@@ -1,12 +1,30 @@
 import { z } from 'zod';
 import { requirePermission } from '../middleware/auth.js';
 import { allocateDeliveryRoutes, canTransitionDeliveryRoute, orderNumberFromBarcode } from '../domain/delivery-routing.js';
+import {
+  DEFAULT_DELIVERY_ORIGIN, MAX_ROUTE_STOPS, annotateMapOrder, groupOrdersByArea,
+  routeEmbedUrl, routeMapsUrl, suggestDeliveryBatches, whatsappRouteUrl,
+} from '../domain/delivery-map.js';
 import { transitionOrderStatus } from '../services/order-effects.js';
 
 const fail = (code, statusCode = 409, details) => Object.assign(new Error(code), { code, statusCode, details });
 const scanSchema = z.object({ barcode: z.string().trim().min(1).max(80) });
 const routeStatusSchema = z.object({ status: z.enum(['confirmada', 'em_rota', 'cancelada']) });
 const routeIdSchema = z.string().uuid();
+const dispatchSchema = z.object({
+  orderIds: z.array(z.string().trim().min(1).max(80)).min(1).max(MAX_ROUTE_STOPS),
+  driverId: z.string().uuid().nullable().optional(),
+});
+const OPEN_DELIVERY_STATUSES = ['Novo', 'Aguardando Pagamento', 'Pago', 'Confirmado', 'Em Produção', 'Pronto'];
+
+async function deliveryOrigin(db) {
+  try {
+    const result = await db.query("SELECT value FROM app_settings WHERE key='delivery.originAddress'");
+    const value = result.rows[0]?.value;
+    const text = typeof value === 'string' ? value.trim() : '';
+    return text || DEFAULT_DELIVERY_ORIGIN;
+  } catch { return DEFAULT_DELIVERY_ORIGIN; }
+}
 
 async function readRoutes(db) {
   const [routes, pending] = await Promise.all([
@@ -149,6 +167,122 @@ export default async function deliveryRoutes(app) {
         WHERE id=$1 RETURNING id,status`, [routeId.data, parsed.data.status]);
       await client.query('COMMIT');
       return { data: updated.rows[0] };
+    } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+  });
+
+  // Mapa de entregas: pedidos de entrega abertos agrupados por bairro, com
+  // lotes sugeridos por proximidade para despachar um motoboy por viagem.
+  app.get('/delivery/map', { preHandler: requirePermission('orders.read') }, async () => {
+    const [orders, drivers, origin] = await Promise.all([
+      app.db.query(`
+        SELECT o.id,o.order_number AS "orderNumber",o.client_name AS "clientName",o.customer_phone AS phone,
+          o.status,o.total,o.created_at AS "createdAt",o.delivery_address AS "deliveryAddress",
+          drs.route_id AS "routeId",dr.status AS "routeStatus",dr.route_number AS "routeNumber"
+        FROM orders o
+        LEFT JOIN delivery_route_stops drs ON drs.order_id=o.id
+        LEFT JOIN delivery_routes dr ON dr.id=drs.route_id AND dr.status NOT IN ('substituida','cancelada')
+        WHERE o.fulfillment_type='entrega' AND o.status=ANY($1::text[])
+        ORDER BY o.created_at,o.order_number
+      `, [OPEN_DELIVERY_STATUSES]),
+      app.db.query('SELECT id,name,phone,vehicle FROM delivery_drivers WHERE active=true AND available=true ORDER BY name'),
+      deliveryOrigin(app.db),
+    ]);
+    const annotated = orders.rows.map(row => annotateMapOrder({ ...row, total: Number(row.total) }));
+    const dispatchable = annotated.filter(order => order.routeStatus !== 'em_rota');
+    return {
+      data: {
+        origin,
+        orders: annotated,
+        groups: groupOrdersByArea(annotated),
+        batches: suggestDeliveryBatches(dispatchable).map(batch => ({
+          orderIds: batch.orderIds,
+          areaLabels: batch.areaLabels,
+          embedUrl: routeEmbedUrl(batch.orders.map(order => order.addressText), origin),
+          mapsUrl: routeMapsUrl(batch.orders.map(order => order.addressText)),
+        })),
+        drivers: drivers.rows,
+      },
+    };
+  });
+
+  // Despacha os pedidos selecionados numa rota só: cria a rota confirmada e,
+  // se todos já estão prontos, já sai para entrega. Devolve os links da rota
+  // no mapa e do WhatsApp do motoboy com a lista de paradas.
+  app.post('/delivery/dispatch', { preHandler: requirePermission('orders.write') }, async request => {
+    const parsed = dispatchSchema.safeParse(request.body);
+    if (!parsed.success) throw fail('invalid_dispatch', 400);
+    const orderIds = [...new Set(parsed.data.orderIds)];
+    const client = await app.db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(71652203)');
+      let driver = null;
+      if (parsed.data.driverId) {
+        const found = await client.query('SELECT id,name,phone,vehicle FROM delivery_drivers WHERE id=$1 AND active=true', [parsed.data.driverId]);
+        if (!found.rowCount) throw fail('driver_not_found', 404);
+        driver = found.rows[0];
+      }
+      const result = await client.query(`
+        SELECT o.id,o.order_number AS "orderNumber",o.client_name AS "clientName",o.customer_phone AS phone,
+          o.status,o.fulfillment_type AS "fulfillmentType",o.delivery_address AS "deliveryAddress",
+          drs.id AS "stopId",drs.status AS "stopStatus",dr.status AS "routeStatus"
+        FROM orders o
+        LEFT JOIN delivery_route_stops drs ON drs.order_id=o.id
+        LEFT JOIN delivery_routes dr ON dr.id=drs.route_id
+        WHERE o.id=ANY($1::text[])
+        FOR UPDATE OF o
+      `, [orderIds]);
+      if (result.rowCount !== orderIds.length) throw fail('order_not_found', 404);
+      const byId = new Map(result.rows.map(row => [row.id, row]));
+      const ordered = orderIds.map(id => byId.get(id));
+      for (const order of ordered) {
+        if (order.fulfillmentType !== 'entrega') throw fail('order_is_pickup', 409, { orderNumber: order.orderNumber });
+        if (!OPEN_DELIVERY_STATUSES.includes(order.status)) throw fail('order_not_open', 409, { orderNumber: order.orderNumber, status: order.status });
+        if (order.stopStatus === 'em_rota' || order.stopStatus === 'entregue' || order.routeStatus === 'em_rota') {
+          throw fail('order_already_dispatched', 409, { orderNumber: order.orderNumber });
+        }
+      }
+      const stops = ordered.map(order => annotateMapOrder(order));
+      const areaKeys = [...new Set(stops.map(stop => stop.areaKey))];
+      const allReady = ordered.every(order => order.status === 'Pronto');
+      const inserted = await client.query(`
+        INSERT INTO delivery_routes(driver_id,status,area_keys,algorithm,generated_by)
+        VALUES($1,$2,$3,'mapa_proximidade_v1',$4) RETURNING id,route_number,status
+      `, [driver?.id || null, allReady ? 'em_rota' : 'confirmada', areaKeys, request.user.id]);
+      const route = inserted.rows[0];
+      for (const [index, stop] of stops.entries()) {
+        await client.query(`
+          INSERT INTO delivery_route_stops(order_id,route_id,area_key,area_label,sequence_no,status,created_by)
+          VALUES($1,$2,$3,$4,$5,$6,$7)
+          ON CONFLICT (order_id) DO UPDATE SET route_id=EXCLUDED.route_id,area_key=EXCLUDED.area_key,
+            area_label=EXCLUDED.area_label,sequence_no=EXCLUDED.sequence_no,status=EXCLUDED.status
+        `, [stop.id, route.id, stop.areaKey, stop.areaLabel, index + 1, allReady ? 'em_rota' : 'escaneado', request.user.id]);
+        if (allReady) {
+          await transitionOrderStatus(client, { orderId: stop.id, nextStatus: 'Saiu para Entrega', userId: request.user.id, ip: request.ip });
+        }
+      }
+      // Draft routes that lost every stop to this dispatch are done.
+      await client.query(`
+        UPDATE delivery_routes SET status='substituida',updated_at=now()
+        WHERE status='rascunho' AND NOT EXISTS (SELECT 1 FROM delivery_route_stops WHERE route_id=delivery_routes.id)
+      `);
+      await client.query('COMMIT');
+      const origin = await deliveryOrigin(app.db);
+      const addressTexts = stops.map(stop => stop.addressText);
+      const mapsUrl = routeMapsUrl(addressTexts);
+      return {
+        data: {
+          route: { id: route.id, routeNumber: Number(route.route_number), status: route.status, driver },
+          stops: stops.map((stop, index) => ({
+            orderId: stop.id, orderNumber: stop.orderNumber, clientName: stop.clientName,
+            phone: stop.phone, addressText: stop.addressText, areaLabel: stop.areaLabel, sequence: index + 1,
+          })),
+          allReady,
+          mapsUrl,
+          embedUrl: routeEmbedUrl(addressTexts, origin),
+          whatsappUrl: driver?.phone ? whatsappRouteUrl(driver.phone, { routeNumber: Number(route.route_number), stops, mapsUrl }) : '',
+        },
+      };
     } catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
   });
 }
