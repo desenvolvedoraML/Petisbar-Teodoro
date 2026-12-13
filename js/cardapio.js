@@ -139,6 +139,17 @@ const Cardapio = {
     const deliveryInfo=document.getElementById('delivery-info');if(deliveryInfo){const customerFee=Number(data.deliveryZones?.customerFee??7.9);const freeAbove=Number(data.deliveryZones?.freeAbove??59.9);deliveryInfo.textContent=`Taxa de entrega de ${this.money(Number.isFinite(customerFee)&&customerFee>=0?customerFee:7.9)} nas regiões atendidas; frete grátis em pedidos a partir de ${this.money(Number.isFinite(freeAbove)&&freeAbove>0?freeAbove:59.9)}; retirada sem taxa. Informe seu CEP no pedido para consultar a cobertura.`;}
     const select=document.querySelector('[name="payment"]');if(select){const selected=select.value;select.innerHTML=payments.map(method=>`<option>${this.escape(method)}</option>`).join('');if(payments.includes(selected))select.value=selected}
   },
+  comboFromPrice(promotion){
+    let normal=0;
+    for(const group of promotion.groups||[]){
+      const prices=(group.products||[]).map(item=>{const product=this.products.find(candidate=>candidate.id===item.id);return product?this.productUnitPrice(product,{}):Number(item.salePrice)}).filter(price=>Number.isFinite(price)&&price>0);
+      if(!prices.length)return null;
+      normal+=Math.min(...prices)*Number(group.requiredQuantity||1);
+    }
+    if(!normal)return null;
+    const discount=Math.round((normal*Number(promotion.discount_percent)/100+Number.EPSILON)*100)/100;
+    return Math.round((normal-discount+Number.EPSILON)*100)/100;
+  },
   renderPromotions(){
     const el=document.getElementById('combo-catalog');if(!el)return;
     const closed=this.storeClosed();
@@ -151,7 +162,8 @@ const Cardapio = {
       const productPhotos = p.groups.flatMap(group => (group.products || []).map(item =>
         this.products.find(product => product.id === item.id)?.photo_url));
       const image = productPhotos.map(photo => this.photoMarkup(photo, 'combo-image')).find(Boolean) || '';
-      const priceLabel=p.discount_percent!=null?'Desconto aplicado nos itens escolhidos':`A partir de ${this.money(Number(p.combo_price))}`;
+      const fromPrice=p.discount_percent!=null?this.comboFromPrice(p):null;
+      const priceLabel=p.discount_percent!=null?(fromPrice?`A partir de ${this.money(fromPrice)} · ${Number(p.discount_percent)}% OFF`:'Desconto aplicado nos itens escolhidos'):`A partir de ${this.money(Number(p.combo_price))}`;
       const description=String(p.description||groups).replace(/Skol[^.]*\.?/gi,'').replace(/\s{2,}/g,' ').trim();
       return `<article class="combo-card">${image}<span class="product-category">COMBO</span><h2>${this.escape(p.name)}</h2><p>${this.escape(description)}</p><p>${groups}</p><strong>${priceLabel}</strong>${closed?'':`<button type="button" data-combo-add="${this.escape(p.id)}">${selected?`Adicionar outro · ${selected} no carrinho`:'Montar combo'}</button>`}</article>`;
     }).join('')}`;
