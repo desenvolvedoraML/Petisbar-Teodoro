@@ -76,20 +76,21 @@ const RelatoriosModule = {
     const totals = new Map();
     for (const row of this._data.acquisition) {
       if (!this._inPeriod(row.date)) continue;
-      const total = totals.get(row.channel) || { orders: 0, revenue: 0 };
+      const total = totals.get(row.channel) || { orders: 0, completedOrders: 0, revenue: 0 };
       total.orders += row.orders;
+      total.completedOrders = total.completedOrders === null || !Number.isSafeInteger(row.completedOrders) ? null : total.completedOrders + row.completedOrders;
       total.revenue += row.revenue;
       totals.set(row.channel, total);
     }
     const sorted = [...totals].sort((a, b) => b[1].orders - a[1].orders || a[0].localeCompare(b[0], 'pt-BR'));
     return `
       <h3 style="margin:var(--sp-5) 0 var(--sp-3)">Origem dos pedidos</h3>
-      <p>Pedidos não cancelados e valor das vendas concluídas no período selecionado.</p>
+      <p>Pedidos criados no período, sem cancelados. O ticket médio usa somente pedidos já concluídos: valor registrado ÷ quantidade concluída.</p>
       ${sorted.length ? `<div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Canal</th><th>Pedidos</th><th>Vendas concluídas</th></tr></thead>
+          <thead><tr><th>Canal</th><th>Pedidos</th><th>Concluídos</th><th>Vendas concluídas</th><th>Ticket médio</th></tr></thead>
           <tbody>${sorted.map(([channel, total]) => `<tr>
-            <td>${Utils.escapeHtml(channel)}</td><td>${total.orders}</td><td>${Utils.currency(total.revenue)}</td>
+            <td>${Utils.escapeHtml(channel)}</td><td>${total.orders}</td><td>${total.completedOrders ?? '—'}</td><td>${Utils.currency(total.revenue)}</td><td>${total.completedOrders > 0 ? Utils.currency(total.revenue / total.completedOrders) : '—'}</td>
           </tr>`).join('')}</tbody>
         </table>
       </div>` : '<div class="empty-state"><p>Nenhum pedido no período.</p></div>'}

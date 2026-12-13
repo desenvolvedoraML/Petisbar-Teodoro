@@ -53,6 +53,7 @@ export default async function reportsRoutes(app) {
           COALESCE(acquisition_channel, CASE WHEN source IN ('Cardápio Digital', 'Site')
             THEN 'Sem referência' ELSE source END) AS channel,
           COUNT(*)::int AS orders,
+          COUNT(*) FILTER (WHERE status=ANY($1::text[]))::int AS completed_orders,
           COALESCE(SUM(total) FILTER (WHERE status=ANY($1::text[])), 0) AS revenue
         FROM orders
         WHERE created_at >= NOW() - INTERVAL '32 days' AND status <> 'Cancelado'
@@ -133,7 +134,7 @@ export default async function reportsRoutes(app) {
         clients: [...rankingByKey.values()]
           .map(client => ({ ...client, ticketMedio: client.pedidos ? client.total / client.pedidos : 0 }))
           .sort((a, b) => b.total - a.total),
-        acquisition: acquisition.rows.map(row => ({ ...row, revenue: Number(row.revenue) })),
+        acquisition: acquisition.rows.map(row => ({ date:row.date, channel:row.channel, orders:Number(row.orders), completedOrders:Number(row.completed_orders), revenue:Number(row.revenue) })),
         promotionPerformance: promotions.rows.map(promotion=>({...promotion,orders:Number(promotion.orders),discount:Number(promotion.discount),promotedSales:Number(promotion.promoted_sales)})),
       },
     };
