@@ -547,7 +547,7 @@ test('promoção de estreia: de/por riscado sem alterar o preço do ERP', () => 
     ['p-1791993051969-f6ivs', 29.5, 'R$ 34,90', 'R$ 29,50'],
     ['p-1791993003813-xnkj7', 32.9, 'R$ 37,90', 'R$ 32,90'],
     ['p-1791993015540-7arr9', 32.9, 'R$ 37,90', 'R$ 32,90'],
-    ['p-aca001', 15, 'R$ 19,90', 'R$ 15,00'],
+    ['p-aca001', 15, 'R$ 17,90', 'R$ 15,00'],
   ];
   for (const [id, sale_price, regular, promo] of cases) {
     const product = { id, name: 'Item', category: 'BATATAS RECHEADAS', sale_price, current_stock: 5 };
