@@ -99,7 +99,7 @@ const Cardapio = {
   },
   syncFulfillmentGate() {
     const gate = document.getElementById('fulfillment-mode-gate');
-    const showGate = this.apiActive && !this.storeClosed() && !this.fulfillmentType;
+    const showGate = this.apiActive && !this.fulfillmentType;
     if (!gate) return;
     const wasHidden = gate.classList.contains('hidden');
     gate.classList.toggle('hidden', !showGate);
