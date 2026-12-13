@@ -169,7 +169,7 @@ const Cardapio = {
     'p-1791993051969-f6ivs':{name:'Rubi da Casa',subtitle:'Calabresa acebolada com cheddar',regularPrice:34.9},
     'p-1791993003813-xnkj7':{name:'Ouro 18 Quilates',subtitle:'Iscas de carne aos quatro queijos',regularPrice:37.9},
     'p-1791993015540-7arr9':{name:'O Tesouro do Teodoro',subtitle:'Strogonoff de carne',regularPrice:37.9},
-    'p-aca001':{name:'Batidinha de Açaí',subtitle:'Tradicional, Creme de Ninho, Creme de Maracujá ou Creme de Morango · 300ml',regularPrice:19.9}
+    'p-aca001':{name:'Batidinha de Açaí',subtitle:'Tradicional, Creme de Ninho, Creme de Maracujá ou Creme de Morango · 300ml',regularPrice:17.9}
   },
   launchOrder:['p-br005','p-br004','p-1791993030826-jfj9a','p-1791993051969-f6ivs','p-1791993003813-xnkj7','p-1791993015540-7arr9','p-aca001'],
   championIds:['p-br005','p-br004','p-1791993051969-f6ivs'],
