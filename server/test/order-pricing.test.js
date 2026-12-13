@@ -217,3 +217,5 @@ test('soma centavos de adicionais sem criar divergência de ponto flutuante', as
   assert.equal(priced.items[0].unitPrice, 24.98);
   assert.equal(pricesMatch([{ expectedUnitPrice: 24.98 }], priced), true);
 });
+
+test('caipirinha somente retirada, recusada na entrega',async()=>{const client={query:async()=>({rows:[{id:'p-drk001',name:'Caipirinha',category:'Drinks',sale_price:'15.90',current_stock:5,option_groups:[]}]})};const item=[{productId:'p-drk001',quantity:1,options:{flavor:'natural'}}];assert.equal((await priceOrderItems(client,item,{fulfillmentType:'retirada'})).items[0].unitPrice,15.9);assert.deepEqual(await priceOrderItems(client,item,{fulfillmentType:'entrega'}),{error:'product_unavailable_for_fulfillment'});});
