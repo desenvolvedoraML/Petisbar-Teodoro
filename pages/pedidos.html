@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../css/dashboard.css">
   <link rel="stylesheet" href="../css/modules.css">
   <link rel="stylesheet" href="../css/pedidos.css">
+  <link rel="stylesheet" href="../css/venda-balcao.css">
 </head>
 <body class="app-body" data-page="pedidos">
   <div class="app-layout">
@@ -24,7 +25,8 @@
         </div>
         <div class="page-header__right">
           <a class="btn" href="raspadinhas.html">Conferir Stories</a>
-          <button class="btn btn-primary" id="btn-novo-pedido">+ Novo Pedido</button>
+          <button class="btn btn-primary" id="btn-venda-balcao" type="button" hidden>Venda rápida</button>
+          <button class="btn btn-secondary" id="btn-novo-pedido">+ Novo Pedido</button>
         </div>
       </div>
 
@@ -34,6 +36,23 @@
     </main>
   </div>
 
+  <dialog class="counter-dialog" id="venda-balcao" aria-labelledby="counter-title">
+    <div class="counter-body">
+      <header><div><p class="counter-eyebrow">ERP PETISBAR · BALCÃO</p><h2 id="counter-title">Venda rápida</h2></div>
+        <button type="button" class="btn btn-ghost" data-counter-close aria-label="Fechar venda rápida">Fechar</button></header>
+      <p class="counter-help">Registre bebidas já entregues e pagas. Não cobra Pix ou cartão, nem envia pedido à cozinha.</p>
+      <label class="form-group">Buscar bebida<input type="search" id="counter-search" placeholder="Ex.: cerveja, copão…" autocomplete="off" class="form-input"></label>
+      <div id="counter-products" class="counter-products" aria-label="Bebidas"></div>
+      <div id="counter-options"></div>
+      <section aria-labelledby="counter-order-title"><h3 id="counter-order-title">Itens da venda</h3><div id="counter-items"></div></section>
+      <div class="counter-total"><span>Total conferido no ERP</span><strong id="counter-total">—</strong></div>
+      <label class="form-group">Forma de pagamento<select id="counter-payment" class="form-input"><option value="">Selecione</option><option>Dinheiro</option><option>PIX</option><option>Cartão Débito</option><option>Cartão Crédito</option></select></label>
+      <label class="counter-check" id="counter-adult-line" hidden><input type="checkbox" id="counter-adult"> Conferi que o cliente é maior de idade.</label>
+      <label class="counter-check"><input type="checkbox" id="counter-paid"> Confirmei o recebimento e entreguei as bebidas.</label>
+      <p role="status" aria-live="polite" id="counter-info"></p>
+      <button type="button" class="btn btn-primary counter-confirm" id="counter-submit" disabled>Concluir venda</button>
+    </div>
+  </dialog>
   <!-- Core: carregado antes dos módulos -->
   <script src="../js/core/event-bus.js"></script>
   <script src="../js/core/logger.js"></script>
@@ -52,7 +71,8 @@
   <script src="../js/ui.js"></script>
 
   <!-- Módulo -->
-  <script src="../js/modules/pedidos.js?v=20261209-origem-1"></script>
+  <script src="../js/modules/venda-balcao.js"></script>
+  <script src="../js/modules/pedidos.js?v=20261213-balcao-1"></script>
   <script src="../js/app.js"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 import {issueReorderReward,reviewStoryReward,STORY_REFERENCE_PATTERN} from '../services/reorder-rewards.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { counterDrink, counterAlcohol, counterQuoteSchema, counterSaleSchema, counterStockConfigurationError } from '../domain/counter-sale.js';
 import { z } from 'zod';
 import { ORDER_STATUSES } from '../domain/orders.js';
 import { requirePermission } from '../middleware/auth.js';
@@ -132,10 +133,33 @@ const orderSelect = `
 `;
 
 export default async function orderRoutes(app) {
-  app.post('/orders', { preHandler: requirePermission('orders.write') }, async (request, reply) => {
-    const parsed = createSchema.safeParse(request.body);
+  const counterAccess={preHandler:requirePermission('orders.write')};
+  app.get('/orders/counter-sale/catalog',counterAccess,async (_request,reply)=>{
+    reply.header('Cache-Control','no-store');
+    const products=(await app.db.query('SELECT id,name,category,sale_price,option_groups FROM products WHERE active=true ORDER BY name')).rows;
+    return {data:products.filter(product=>counterDrink(product.category)).map(product=>({...product,alcohol:counterAlcohol(product.category)}))};
+  });
+  const priceCounter=async (client,items,lock=false)=>{
+    const price=await calculatePromotions(client,items,[],{lock,fulfillmentType:'retirada'});
+    if(price.error)return price;
+    if(price.items.some(item=>!counterDrink(item.category)))return {error:'counter_drinks_only'};
+    return price;
+  };
+  app.post('/orders/counter-sale/quote',counterAccess,async(request,reply)=>{
+    const parsed=counterQuoteSchema.safeParse(request.body);
+    if(!parsed.success)return reply.code(400).send({error:'validation_error'});
+    const priced=await priceCounter(app.db,parsed.data.items);
+    if(priced.error)return reply.code(409).send({error:priced.error});
+    const products=new Map((await app.db.query('SELECT id,option_groups FROM products WHERE id=ANY($1::text[])',[parsed.data.items.map(i=>i.productId)])).rows.map(p=>[p.id,p]));
+    return {data:{total:roundMoney(priced.subtotal-priced.promotionDiscount),discount:priced.promotionDiscount,
+      alcohol:priced.items.some(item=>counterAlcohol(item.category)),stockWarning:counterStockConfigurationError(products,parsed.data.items)}};
+  });
+  const createOrder=counter=>async (request, reply) => {
+    const parsed = (counter?counterSaleSchema:createSchema).safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'validation_error', details: parsed.error.flatten() });
-    const input = parsed.data;
+    const quick=counter?parsed.data:null;
+    const input = counter?{...parsed.data,source:'Balcão',clientName:'Balcão',fulfillmentType:'retirada',
+      deliveryFee:0,discount:0,customerPhone:'',combos:[],notes:''}:parsed.data;
     // Older authenticated clients did not send fulfillmentType. Keep their fee-based inference,
     // but require a usable address for newly explicit deliveries.
     const fulfillmentType = input.fulfillmentType || (input.deliveryFee > 0 ? 'entrega' : 'retirada');
@@ -147,10 +171,35 @@ export default async function orderRoutes(app) {
     const client = await app.db.connect();
     try {
       await client.query('BEGIN');
-      const priced = await calculatePromotions(client, input.items, input.combos, { lock: true, fulfillmentType });
+      const id=counter?`pos-balcao-${quick.requestKey}`:`pos-${randomUUID()}`;
+      const requestFingerprint=counter?createHash('sha256').update(JSON.stringify(quick)).digest('hex'):null;
+      if(counter){
+        // Same lock order as closing cash and applying sale effects.
+        await client.query('SELECT pg_advisory_xact_lock(71652201)');
+        const prior=await client.query(`SELECT o.created_by,a.metadata FROM orders o LEFT JOIN audit_logs a ON a.entity_id=o.id AND a.action='order.counter_sale' WHERE o.id=$1`,[id]);
+        if(prior.rowCount){
+          if(prior.rows[0].created_by!==request.user.id || prior.rows[0].metadata?.fingerprint!==requestFingerprint){
+            await client.query('ROLLBACK'); return reply.code(409).send({error:'counter_request_reused'});
+          }
+          const current=await client.query(`${orderSelect} WHERE o.id=$1 GROUP BY o.id`,[id]);
+          await client.query('COMMIT');
+          return reply.code(201).send({data:serializeOrder(current.rows[0])});
+        }
+        if(quick.paymentMethod==='Dinheiro'&&!(await client.query('SELECT id FROM cash_sessions WHERE closed_at IS NULL LIMIT 1')).rowCount){
+          await client.query('ROLLBACK'); return reply.code(409).send({error:'counter_cash_closed'});
+        }
+      }
+      const priced = counter?await priceCounter(client,input.items,true):await calculatePromotions(client, input.items, input.combos, { lock: true, fulfillmentType });
       if (priced.error) {
         await client.query('ROLLBACK');
         return reply.code(409).send({ error: priced.error });
+      }
+      if(counter){
+        const catalog=(await client.query('SELECT id,option_groups FROM products WHERE id=ANY($1::text[])',[input.items.map(i=>i.productId)])).rows;
+        const stockError=counterStockConfigurationError(new Map(catalog.map(p=>[p.id,p])),input.items);
+        if(stockError || (!quick.adultConfirmed&&priced.items.some(item=>counterAlcohol(item.category)))){
+          await client.query('ROLLBACK'); return reply.code(409).send({error:stockError||'counter_adult_confirmation'});
+        }
       }
       if (priced.items.some(item => item.currentStock !== null && Number(item.currentStock) < item.quantity)) {
         await client.query('ROLLBACK');
@@ -166,7 +215,6 @@ export default async function orderRoutes(app) {
         }
         clientName = customer.rows[0].name;
       }
-      const id = `pos-${randomUUID()}`;
       const numberResult = await client.query("SELECT nextval('order_number_seq') AS number");
       const orderNumber = Number(numberResult.rows[0].number);
       if (input.discount > priced.subtotal - priced.promotionDiscount + deliveryFee) {
@@ -174,15 +222,18 @@ export default async function orderRoutes(app) {
         return reply.code(400).send({ error: 'invalid_discount' });
       }
       const total = roundMoney(priced.subtotal + deliveryFee - priced.promotionDiscount - input.discount);
+      if(counter&&total!==quick.expectedTotal){
+        await client.query('ROLLBACK'); return reply.code(409).send({error:'counter_price_changed'});
+      }
       if(input.scheduledFor&&new Date(input.scheduledFor)<=new Date()){await client.query('ROLLBACK');return reply.code(400).send({error:'schedule_must_be_future'});}
       await client.query(`
         INSERT INTO orders
           (id,order_number,source,client_id,client_name,status,subtotal,delivery_fee,discount,total,
            payment_method,notes,fulfillment_type,created_by,promotion_discount,scheduled_for,delivery_address,customer_phone)
-        VALUES ($1,$2,$3,$4,$5,'Novo',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+        VALUES ($1,$2,$3,$4,$5,$18,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
       `, [id,orderNumber,input.source,clientId,clientName,priced.subtotal,deliveryFee,roundMoney(priced.promotionDiscount+input.discount),total,
         input.paymentMethod,input.notes,fulfillmentType,request.user.id,priced.promotionDiscount,input.scheduledFor||null,
-        JSON.stringify(deliveryAddress),input.customerPhone]);
+        JSON.stringify(deliveryAddress),input.customerPhone,counter?'Pronto':'Novo']);
       const reservation=await reserveOrderStock(client,{orderId:id,items:priced.items});
       if(reservation.error){await client.query('ROLLBACK');return reply.code(409).send({error:reservation.error,details:reservation});}
       for(const application of priced.promotions)await client.query(`INSERT INTO promotion_applications(id,order_id,promotion_id,code,name,rule_type,discount_amount,normal_subtotal,applied_subtotal,item_snapshot)
@@ -197,6 +248,11 @@ export default async function orderRoutes(app) {
         INSERT INTO audit_logs (user_id,action,entity_type,entity_id,metadata,ip)
         VALUES ($1,'order.create','order',$2,$3,$4)
       `, [request.user.id,id,{ source: input.source, total },request.ip]);
+      if(counter){
+        await transitionOrderStatus(client,{orderId:id,nextStatus:'Concluído',userId:request.user.id,ip:request.ip});
+        await client.query(`INSERT INTO audit_logs(user_id,action,entity_type,entity_id,metadata,ip)
+          VALUES($1,'order.counter_sale','order',$2,$3,$4)`,[request.user.id,id,{fingerprint:requestFingerprint,paymentMethod:input.paymentMethod,total},request.ip]);
+      }
       const current = await client.query(`${orderSelect} WHERE o.id=$1 GROUP BY o.id`, [id]);
       await client.query('COMMIT');
       return reply.code(201).send({ data: serializeOrder(current.rows[0]) });
@@ -206,7 +262,9 @@ export default async function orderRoutes(app) {
     } finally {
       client.release();
     }
-  });
+  };
+  app.post('/orders',counterAccess,createOrder(false));
+  app.post('/orders/counter-sale',counterAccess,createOrder(true));
 
   const storyReviewAccess={preHandler:requirePermission('orders.write'),config:{rateLimit:{max:20,timeWindow:'1 minute'}}};
   app.post('/orders/story-rewards/review',storyReviewAccess,async(request,reply)=>{

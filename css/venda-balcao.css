@@ -1,0 +1,22 @@
+.counter-dialog{width:min(660px,calc(100% - 20px));max-height:92vh;padding:0;color:var(--text-primary,#f5efdf);background:var(--bg-surface,#211d19);border:1px solid var(--border-default,#514531);border-radius:16px}
+.counter-dialog::backdrop{background:#120f0dc9}
+.counter-body{display:grid;gap:12px;padding:clamp(13px,3vw,24px)}
+.counter-body header,.counter-total,.counter-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.counter-eyebrow{font-size:.72rem;letter-spacing:.15em;margin:0 0 4px;color:var(--color-gold,#d5ae65)}
+.counter-help,#counter-info{line-height:1.4;margin:0}
+.counter-products{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;max-height:175px;overflow:auto}
+.counter-products button,.counter-confirm{min-height:44px}
+.counter-products button{white-space:normal;text-align:left}
+.counter-row{padding:7px 0;border-bottom:1px solid var(--border-default,#514531)}
+.counter-row small{display:block;color:var(--text-muted,#c5bda8)}
+.counter-total{padding:10px 0;font-weight:bold;border-block:1px solid var(--border-default,#514531)}
+.counter-total strong{font-size:1.25rem}
+.counter-check{display:flex;align-items:center;gap:8px;min-height:38px}
+.counter-check[hidden]{display:none}
+.counter-options-box{padding:12px;border:1px solid var(--border-default,#514531);border-radius:10px}
+.counter-options-box label{display:block;margin-block:6px}
+.counter-options-box fieldset{border:0;padding:0;margin:8px 0}
+.counter-variant{margin-right:6px}
+
+#btn-venda-balcao[hidden]{display:none}
+.counter-products button small{display:block;font-weight:400;font-size:.72rem}
