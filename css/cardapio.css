@@ -87,3 +87,4 @@
 @media(max-width:640px){.prelaunch-banner{padding:18px}.prelaunch-cta{width:100%}}
 
 .product-subtitle{font-size:12px;font-weight:700;color:var(--gold-light);margin:0 0 4px}
+.launch-price{display:inline-flex;align-items:baseline;gap:7px;flex-wrap:wrap}.launch-price del{color:#e5484d;font-size:12px;font-weight:600;text-decoration:line-through}.launch-price strong{color:var(--gold-light);font-size:17px;font-weight:900}.launch-promo-badge{background:rgba(229,72,77,.16);color:#ff8a8e}.featured-card .launch-promo-badge{width:max-content}.customization-intro .launch-promo-badge{margin-top:5px}
