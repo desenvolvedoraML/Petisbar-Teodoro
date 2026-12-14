@@ -628,3 +628,31 @@ test('caipirinha somente retirada e some da entrega', () => {
   assert.equal(client.productAvailableForMode(caipirinha, { flavor: 'natural' }, 'entrega'), false);
   assert.match(client.displayDescription(caipirinha), /somente para retirada/);
 });
+
+test('cardápio em perguntas: turbina +R$ 5 e paçoca de presente sem custo', () => {
+  const { client, element } = loadClient();
+  const pote = { id: 'p-1791993030826-jfj9a', name: 'O Cofre da Casa — Fricassê de frango', sale_price: 27.9, current_stock: 10, option_groups: [
+    { key: 'toppings', type: 'checkbox', label: '1ª pergunta — Quer turbinar seu pote?', required: false, options: [
+      { value: 'bacon', label: 'Bacon', priceMode: 'add', priceProductId: 'addon-bacon', priceProductPrice: 5 },
+      { value: 'batata-palha', label: 'Batata palha extra — enviada separadamente', priceMode: 'add', priceProductId: 'addon-batata-palha', priceProductPrice: 3 },
+    ] },
+    { key: 'gift', type: 'radio', label: '2ª pergunta — Um presente pra você 🎁', required: false, options: [
+      { value: 'pacoca', label: 'Paçoca de presente', priceMode: 'base' },
+      { value: 'sem-pacoca', label: 'Sem paçoca, obrigado', priceMode: 'base' },
+    ] },
+  ] };
+  client.products = [pote];
+  const config = client.customizationConfig(pote);
+  assert.deepEqual([...config.groups.map(group => group.key)], ['toppings', 'gift']);
+  assert.match(config.groups[0].options[0][1], /\+ R\$\s?5/);
+  assert.equal(client.productUnitPrice(pote, { gift: 'pacoca' }), 27.9);
+  assert.equal(client.productUnitPrice(pote, { toppings: ['bacon'], gift: 'pacoca' }), 32.9);
+  client.pendingCustomization = { product: pote, config };
+  client.renderCustomization();
+  const html = element('customization-content').innerHTML;
+  assert.match(html, /Quer turbinar seu pote/);
+  assert.match(html, /Paçoca de presente/);
+  assert.match(html, /value="pacoca" checked/);
+  assert.match(html, /paçoca é presente, sem custo/);
+  assert.doesNotMatch(html, /palha de presente/i);
+});

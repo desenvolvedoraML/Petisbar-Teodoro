@@ -196,12 +196,12 @@ const Cardapio = {
   displaySubtitle(product){return this.launchMenu[product?.id]?.subtitle||''},
   featuredProducts(){const byId=new Map(this.products.map(product=>[product.id,product]));return this.championIds.map(id=>byId.get(id)).filter(product=>product&&product.active!==false&&(this.storeClosed()||this.stockLimit(product)>0)&&product.sale_price!=null&&Number.isFinite(Number(product.sale_price)))},
   commercialDescriptions:{
-    'p-br005':'Carne seca desfiada e cremosa com requeijão e cebolinha sobre batata amassada em camadas no pote de 450/500g, gratinada por cima. Serve 1 pessoa. Turbine com bacon, muçarela, Catupiry, palha ou cheddar.',
-    'p-br004':'Strogonoff de frango cremoso com batata palha crocante por cima, em camadas no pote de 450/500g. Serve 1 pessoa. Turbine com bacon, muçarela, Catupiry, palha ou cheddar.',
-    'p-1791993030826-jfj9a':'Fricassê de frango com requeijão e muçarela derretida sobre batata amassada em camadas no pote de 450/500g, cremoso do começo ao fim. Serve 1 pessoa. Turbine com bacon, muçarela, Catupiry, palha ou cheddar.',
-    'p-1791993051969-f6ivs':'Calabresa acebolada na chapa com cheddar cremoso escorrendo pelas camadas de batata amassada no pote de 450/500g. Serve 1 pessoa. Turbine com bacon, muçarela, Catupiry, palha ou cheddar.',
-    'p-1791993003813-xnkj7':'Iscas de carne macias cobertas com mistura de quatro queijos derretidos sobre batata amassada em camadas no pote de 450/500g. Serve 1 pessoa. Turbine com bacon, muçarela, Catupiry, palha ou cheddar.',
-    'p-1791993015540-7arr9':'Strogonoff de carne cremoso em camadas com batata amassada no pote de 450/500g. Serve 1 pessoa. Turbine com bacon, muçarela, Catupiry, palha ou cheddar.',
+    'p-br005':'Carne seca desfiada e cremosa com requeijão e cebolinha sobre batata amassada em camadas no pote de 450/500g, gratinada por cima. Serve 1 pessoa. Quer turbinar? Bacon, muçarela ou Catupiry por +R$ 5. E ainda vai uma paçoca de presente.',
+    'p-br004':'Strogonoff de frango cremoso com batata palha crocante por cima, em camadas no pote de 450/500g. Serve 1 pessoa. Quer turbinar? Bacon, muçarela ou Catupiry por +R$ 5. E ainda vai uma paçoca de presente.',
+    'p-1791993030826-jfj9a':'Fricassê de frango com requeijão e muçarela derretida sobre batata amassada em camadas no pote de 450/500g, cremoso do começo ao fim. Serve 1 pessoa. Quer turbinar? Bacon, muçarela ou Catupiry por +R$ 5. E ainda vai uma paçoca de presente.',
+    'p-1791993051969-f6ivs':'Calabresa acebolada na chapa com cheddar cremoso escorrendo pelas camadas de batata amassada no pote de 450/500g. Serve 1 pessoa. Quer turbinar? Bacon, muçarela ou Catupiry por +R$ 5. E ainda vai uma paçoca de presente.',
+    'p-1791993003813-xnkj7':'Iscas de carne macias cobertas com mistura de quatro queijos derretidos sobre batata amassada em camadas no pote de 450/500g. Serve 1 pessoa. Quer turbinar? Bacon, muçarela ou Catupiry por +R$ 5. E ainda vai uma paçoca de presente.',
+    'p-1791993015540-7arr9':'Strogonoff de carne cremoso em camadas com batata amassada no pote de 450/500g. Serve 1 pessoa. Quer turbinar? Bacon, muçarela ou Catupiry por +R$ 5. E ainda vai uma paçoca de presente.',
     'p-pet002':'Batata frita crocante com cheddar e bacon. Os pesos de 300 g e 500 g incluem a cobertura.',
     'p-pet001':'Batata frita sequinha, dourada e crocante, perfeita para compartilhar. Escolha P (aprox. 300g) ou G (aprox. 500g).',
     'p-pet003':'Porção generosa de calabresa douradinha e acebolada, cheia de sabor para compartilhar.',
@@ -488,7 +488,7 @@ const Cardapio = {
     document.getElementById('customization-content').innerHTML = `<div class="customization-intro">
       ${this.photoMarkup(product.photo_url, 'customization-image')}
       <div><strong>${this.escape(this.displayName(product))}</strong>${this.launchPromoBadge(product)}<span>${this.catalogPrice(product)} · escolha como você prefere</span></div>
-      </div>${groups}<p class="customization-help">As opções escolhidas aparecem junto ao item no pedido.</p>`;
+      </div>${groups}<p class="customization-help">${config.groups.some(group=>group.key==='gift')?'Preço base do pote, sem surpresa: você só paga a mais se turbinar. A paçoca é presente, sem custo.':'As opções escolhidas aparecem junto ao item no pedido.'}</p>`;
   },
   readCustomization(){const pending=this.pendingCustomization;if(!pending)return null;const options={};for(const group of pending.config.groups){const type=group.type||'radio';const inputs=[...document.querySelectorAll(`input[name="custom-${group.key}"]`)];const selected=inputs.filter(input=>input.checked).map(input=>input.value);if(group.required&&!selected.length){this.toast(`Escolha: ${group.label}.`);return null}if(selected.length)options[group.key]=type==='checkbox'?selected:selected[0]}return options},
   confirmCustomization(){if(this.storeClosed())return;if(this.pendingCombo){const selections=this.readComboSelection();if(!selections)return;this.combos.set(crypto.randomUUID(),{promotion:this.pendingCombo,selections});this.pendingCombo=null;this.closeCustomization();if(this.coupon)this.clearCoupon('Carrinho alterado. Aplique o cupom novamente.');this.renderCart();if(typeof document.querySelector==='function')this.refreshQuote();return}const options=this.readCustomization();if(!options)return;const product=this.pendingCustomization.product;if(!Number.isFinite(this.productUnitPrice(product,options))){this.toast('Preço indisponível. Atualize o cardápio.');return}this.change(product.id,1,options);this.closeCustomization()},
