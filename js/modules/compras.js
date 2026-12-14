@@ -1177,12 +1177,13 @@ const ComprasModule = {
         if (!tbody) return;
         const linhas = tbody.querySelectorAll('tr');
         const itensFinal = [];
-        linhas.forEach((tr, idx) => {
-          const nome   = tr.querySelector(`[data-ocr-nome="${idx}"]`)?.value?.trim() || '';
-          const qty    = parseFloat(tr.querySelector(`[data-ocr-qty="${idx}"]`)?.value || 0);
-          const un     = tr.querySelector(`[data-ocr-un="${idx}"]`)?.value?.trim() || 'un';
-          const cu     = parseFloat(tr.querySelector(`[data-ocr-cu="${idx}"]`)?.value || 0);
-          const ingId  = tr.querySelector(`[data-ocr-ing="${idx}"]`)?.value || '';
+        // A posição de uma linha muda quando outra é removida. Leia apenas seus próprios campos.
+        linhas.forEach(tr => {
+          const nome   = tr.querySelector(`[data-ocr-nome]`)?.value?.trim() || '';
+          const qty    = parseFloat(tr.querySelector(`[data-ocr-qty]`)?.value || 0);
+          const un     = tr.querySelector(`[data-ocr-un]`)?.value?.trim() || 'un';
+          const cu     = parseFloat(tr.querySelector(`[data-ocr-cu]`)?.value || 0);
+          const ingId  = tr.querySelector(`[data-ocr-ing]`)?.value || '';
           if (nome && qty > 0) {
             itensFinal.push({ ingredienteId: ingId, nome, quantidade: qty, unidade: un, custoUnitario: cu, subtotal: qty * cu });
           }
