@@ -610,15 +610,16 @@ test('foto completa do combo tem prioridade e é identificada como ilustrativa',
   assert.doesNotMatch(html, /products\/batata\/photo/);
 });
 
-test('ancoragem: combos do maior para o menor preço, Família primeiro', () => {
+test('ancoragem: combos Pra Dividir, Casal, Solo e Família por último', () => {
   const { client, element } = loadClient();
   client.products = [{ id: 'batata', sale_price: 29.5 }];
   const combo = (id, name, combo_price) => ({ id, name, rule_type: 'combo', combo_price, groups: [{ name: 'Batatas', requiredQuantity: 1, products: [{ id: 'batata' }] }] });
-  client.promotions = [combo('solo', 'Solo Completo', 40.75), combo('familia', 'Família Petisbar', 121.07), combo('casal', 'Casal Econômico', 60.54)];
+  client.promotions = [combo('solo', 'Solo Completo', 40.75), combo('familia', 'Família Petisbar', 121.07), combo('casal', 'Casal Econômico', 60.54), combo('dividir', 'Pra Dividir… ou Não', 81.51)];
   client.renderPromotions();
   const html = element('combo-catalog').innerHTML;
-  assert.ok(html.indexOf('Família Petisbar') < html.indexOf('Casal Econômico'));
+  assert.ok(html.indexOf('Pra Dividir') < html.indexOf('Casal Econômico'));
   assert.ok(html.indexOf('Casal Econômico') < html.indexOf('Solo Completo'));
+  assert.ok(html.indexOf('Solo Completo') < html.indexOf('Família Petisbar'));
 });
 
 test('caipirinha somente retirada e some da entrega', () => {
@@ -627,4 +628,32 @@ test('caipirinha somente retirada e some da entrega', () => {
   assert.equal(client.productAvailableForMode(caipirinha, { flavor: 'natural' }, 'retirada'), true);
   assert.equal(client.productAvailableForMode(caipirinha, { flavor: 'natural' }, 'entrega'), false);
   assert.match(client.displayDescription(caipirinha), /somente para retirada/);
+});
+
+test('cardápio em perguntas: turbina +R$ 5 e paçoca de presente sem custo', () => {
+  const { client, element } = loadClient();
+  const pote = { id: 'p-1791993030826-jfj9a', name: 'O Cofre da Casa — Fricassê de frango', sale_price: 27.9, current_stock: 10, option_groups: [
+    { key: 'toppings', type: 'checkbox', label: '1ª pergunta — Quer turbinar seu pote?', required: false, options: [
+      { value: 'bacon', label: 'Bacon', priceMode: 'add', priceProductId: 'addon-bacon', priceProductPrice: 5 },
+      { value: 'batata-palha', label: 'Batata palha extra — enviada separadamente', priceMode: 'add', priceProductId: 'addon-batata-palha', priceProductPrice: 3 },
+    ] },
+    { key: 'gift', type: 'radio', label: '2ª pergunta — Um presente pra você 🎁', required: false, options: [
+      { value: 'pacoca', label: 'Paçoca de presente', priceMode: 'base' },
+      { value: 'sem-pacoca', label: 'Sem paçoca, obrigado', priceMode: 'base' },
+    ] },
+  ] };
+  client.products = [pote];
+  const config = client.customizationConfig(pote);
+  assert.deepEqual([...config.groups.map(group => group.key)], ['toppings', 'gift']);
+  assert.match(config.groups[0].options[0][1], /\+ R\$\s?5/);
+  assert.equal(client.productUnitPrice(pote, { gift: 'pacoca' }), 27.9);
+  assert.equal(client.productUnitPrice(pote, { toppings: ['bacon'], gift: 'pacoca' }), 32.9);
+  client.pendingCustomization = { product: pote, config };
+  client.renderCustomization();
+  const html = element('customization-content').innerHTML;
+  assert.match(html, /Quer turbinar seu pote/);
+  assert.match(html, /Paçoca de presente/);
+  assert.match(html, /value="pacoca" checked/);
+  assert.match(html, /paçoca é presente, sem custo/);
+  assert.doesNotMatch(html, /palha de presente/i);
 });
