@@ -27,7 +27,7 @@ export async function listPromotions(db, { publicOnly = false, activeOnly = fals
     LEFT JOIN products p ON p.id=gp.product_id
     ${publicOnly ? 'JOIN promotions active_p ON active_p.id=g.promotion_id AND active_p.active=true AND (active_p.starts_at IS NULL OR active_p.starts_at<=now()) AND (active_p.ends_at IS NULL OR active_p.ends_at>=now())' : activeOnly ? 'JOIN promotions active_p ON active_p.id=g.promotion_id AND active_p.active=true' : ''}
     WHERE g.active=true
-    GROUP BY g.id ORDER BY g.promotion_id,g.code
+    GROUP BY g.id ORDER BY g.promotion_id,CASE WHEN g.code IN ('pote','potes') THEN 0 WHEN g.code IN ('batidinha','batidinhas') THEN 2 ELSE 1 END,g.code
   `);
   const groupsByPromotion = new Map();
   for (const group of groups.rows) {

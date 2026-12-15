@@ -345,7 +345,7 @@ test('combos exibem foto cadastrada de um item e omitem imagem provisória', () 
   assert.match(html, /Combo bebida/);
 });
 
-test('combo de escolhas exibe desconto e calcula os mesmos centavos sem acréscimos duplicados',()=>{
+test('combo de escolhas exibe preço antigo riscado sem percentual e calcula os mesmos centavos sem acréscimos duplicados',()=>{
   const {client,element,renderCart}=loadClient();
   client.products=[{id:'potato',sale_price:29.9},{id:'p-ref001',sale_price:5,option_prices:{soda:{'coca-cola':6}}}];
   const promotion={id:'combo',name:'Combo',rule_type:'combo',combo_price:null,discount_percent:5,groups:[{id:'potatoes',name:'Batatas',requiredQuantity:2,products:[{id:'potato',surcharge:7.8}]},{id:'soda',name:'Refrigerante',requiredQuantity:1,products:[{id:'p-ref001',surcharge:0}]}]};
@@ -354,7 +354,8 @@ test('combo de escolhas exibe desconto e calcula os mesmos centavos sem acrésci
   client.combos.set('one',combo);client.quote={subtotalNormal:65.8,promotionDiscount:3.29};client.renderCheckout=()=>{};
   renderCart();assert.equal(element('cart-fab-total').textContent,client.money(62.51));
   client.promotions=[promotion];client.renderPromotions();
-  assert.match(element('combo-catalog').innerHTML,/A partir de R\$\s?61,56 · 5% OFF/);
+  assert.match(element('combo-catalog').innerHTML,/<del>R\$\s?64,80<\/del> A partir de R\$\s?61,56/);
+  assert.doesNotMatch(element('combo-catalog').innerHTML,/% OFF|% de desconto/);
   assert.doesNotMatch(element('combo-catalog').innerHTML,/A partir de R\$.*0,00/);
 });
 
@@ -656,4 +657,32 @@ test('cardápio em perguntas: turbina +R$ 5 e paçoca de presente sem custo', ()
   assert.match(html, /value="pacoca" checked/);
   assert.match(html, /paçoca é presente, sem custo/);
   assert.doesNotMatch(html, /palha de presente/i);
+});
+
+
+test('combo: batatas primeiro, batidinhas depois, sem complementos nem percentual', () => {
+  const { client, element } = loadClient();
+  const batidinha = { id: 'p-aca001', name: 'Batidinha de Açaí 300ml', sale_price: 15, current_stock: 10, option_groups: [
+    { key: 'flavor', type: 'radio', label: 'Escolha o sabor', required: true, options: [
+      { value: 'tradicional', label: 'Tradicional' }, { value: 'creme-de-ninho', label: 'Creme de Ninho' } ] },
+    { key: 'complement', type: 'checkbox', label: 'Escolha os complementos', required: false, options: [
+      { value: 'leite-condensado', label: 'Leite condensado' } ] },
+  ] };
+  const pote = { id: 'pote', name: 'Pote', sale_price: 29.5, current_stock: 10 };
+  client.products = [batidinha, pote];
+  assert.deepEqual(client.customizationConfig(batidinha).groups.map(g => g.key), ['flavor']);
+  assert.doesNotMatch(client.displayDescription(batidinha), /complemento/i);
+  client.pendingCombo = { id: 'dividir', name: 'Pra Dividir… ou Não', rule_type: 'combo', discount_percent: 5,
+    description: '2 potes de batata recheada + 2 batidinhas de açaí 300ml, com 5% de desconto sobre os itens escolhidos.',
+    groups: [
+      { id: 'g-batidinhas', code: 'batidinhas', name: 'Batidinhas de açaí', requiredQuantity: 2, maxQuantity: 2, products: [{ id: 'p-aca001', name: batidinha.name, active: true }] },
+      { id: 'g-potes', code: 'potes', name: 'Potes de batata recheada', requiredQuantity: 2, maxQuantity: 2, products: [{ id: 'pote', name: 'Pote', active: true }] },
+    ] };
+  client.pendingComboCounts = new Map([['g-batidinhas', 2], ['g-potes', 2]]);
+  client.comboDraft = new Map();
+  client.renderComboCustomization();
+  const html = element('customization-content').innerHTML;
+  assert.ok(html.indexOf('Potes de batata recheada') < html.indexOf('Batidinhas de açaí'));
+  assert.doesNotMatch(html, /complemento|5%|ERP/i);
+  assert.match(html, /De R\$\s?89,00 por a partir de R\$\s?84,55/);
 });
