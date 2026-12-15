@@ -387,7 +387,8 @@ const Cardapio = {
       return `<fieldset class="customization-group"><legend>${this.escape(optionGroup.label)} ${optionGroup.required?'<span class="customization-required">Obrigatório</span>':''}</legend><div class="combo-extra-options">${choices.map(([value,label],index)=>{
         const checked=type==='checkbox'?(Array.isArray(saved)&&saved.includes(value)):saved?saved===value:index===0;
         const name=`combo-option-${group.id}-${slot}-${optionGroup.key}`;
-        return `<label class="customization-option"><input type="${type}" name="${this.escape(name)}" data-combo-option data-option-key="${this.escape(optionGroup.key)}" value="${this.escape(value)}" ${checked?'checked':''}><span>${this.escape(label)}</span></label>`;
+        const displayLabel=String(label).replace(/\s*\((?!\+)[^)]*R\$[^)]*\)$/,'');
+        return `<label class="customization-option"><input type="${type}" name="${this.escape(name)}" data-combo-option data-option-key="${this.escape(optionGroup.key)}" value="${this.escape(value)}" ${checked?'checked':''}><span>${this.escape(displayLabel)}</span></label>`;
       }).join('')}</div></fieldset>`;
     }).join('');
   },
@@ -400,7 +401,7 @@ const Cardapio = {
         const selected=allowed.find(product=>product.id===saved.productId)||allowed[0];if(!selected)return`<p>Este grupo não possui produtos disponíveis no catálogo.</p>`;
         const selectedGroup={...group,allowedOptions:Object.fromEntries(Object.entries(group.allowedOptions||{}).map(([key,values])=>[key,selected.allowedOptions?.[key]?values.filter(value=>selected.allowedOptions[key].includes(value)):values]))};
         const options=this.comboOptionMarkup(this.products.find(p=>p.id===selected.id),selectedGroup,index,saved.options);
-        return `<div class="combo-choice-slot" data-combo-slot data-group-id="${this.escape(group.id)}" data-slot="${index}"><label>Escolha ${this.escape(group.name.toLowerCase())} ${index+1}<select data-combo-product>${allowed.map(product=>{const catalogProduct=this.products.find(item=>item.id===product.id),surcharge=Number(product.surcharge||0);return `<option value="${this.escape(product.id)}" ${selected.id===product.id?'selected':''}>${this.escape(product.name)}${promotion.discount_percent!=null&&catalogProduct?` · ${this.money(this.productUnitPrice(catalogProduct))}`:surcharge?` (+ ${this.money(surcharge)})`:''}</option>`}).join('')}</select></label>${options}</div>`;
+        return `<div class="combo-choice-slot" data-combo-slot data-group-id="${this.escape(group.id)}" data-slot="${index}"><label>Escolha ${this.escape(group.name.toLowerCase())} ${index+1}<select data-combo-product>${allowed.map(product=>{const surcharge=Number(product.surcharge||0);return `<option value="${this.escape(product.id)}" ${selected.id===product.id?'selected':''}>${this.escape(product.name)}${promotion.discount_percent==null&&surcharge?` (+ ${this.money(surcharge)})`:''}</option>`}).join('')}</select></label>${options}</div>`;
       }).join('');
       return `<section class="combo-group-builder"><h3>${this.escape(group.name)} <small>${group.requiredQuantity} obrigatório(s)</small></h3>${slots}<div class="combo-group-actions">${count<group.maxQuantity?`<button type="button" data-combo-quantity="1" data-group-id="${this.escape(group.id)}">+ Adicionar unidade</button>`:''}${count>group.requiredQuantity?`<button type="button" data-combo-quantity="-1" data-group-id="${this.escape(group.id)}">− Remover unidade</button>`:''}</div></section>`;
     }).join('');

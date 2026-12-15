@@ -685,4 +685,12 @@ test('combo: batatas primeiro, batidinhas depois, sem complementos nem percentua
   assert.ok(html.indexOf('Potes de batata recheada') < html.indexOf('Batidinhas de açaí'));
   assert.doesNotMatch(html, /complemento|5%|ERP/i);
   assert.match(html, /De R\$\s?89,00 por a partir de R\$\s?84,55/);
+  assert.doesNotMatch(html, /Pote · R\$|Batidinha de Açaí 300ml · R\$/);
+  assert.match(html, />Batidinha de Açaí 300ml<\/option>/);
+  const refri = { id: 'p-ref001', name: 'Refrigerante lata', sale_price: 5, option_groups: [
+    { key: 'sodaFlavor', type: 'radio', label: 'Escolha o refrigerante', required: true, options: [
+      { value: 'coca-cola', label: 'Coca-Cola 350ml', priceMode: 'replace', priceProductId: 'p-ref005', priceProductPrice: 6 } ] } ] };
+  const refriHtml = client.comboOptionMarkup(refri, { id: 'g-refri' }, 0, {});
+  assert.match(refriHtml, /Coca-Cola 350ml/);
+  assert.doesNotMatch(refriHtml, /R\$/);
 });
