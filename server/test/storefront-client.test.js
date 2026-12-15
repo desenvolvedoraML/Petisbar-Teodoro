@@ -610,15 +610,16 @@ test('foto completa do combo tem prioridade e é identificada como ilustrativa',
   assert.doesNotMatch(html, /products\/batata\/photo/);
 });
 
-test('ancoragem: combos do maior para o menor preço, Família primeiro', () => {
+test('ancoragem: combos Pra Dividir, Casal, Solo e Família por último', () => {
   const { client, element } = loadClient();
   client.products = [{ id: 'batata', sale_price: 29.5 }];
   const combo = (id, name, combo_price) => ({ id, name, rule_type: 'combo', combo_price, groups: [{ name: 'Batatas', requiredQuantity: 1, products: [{ id: 'batata' }] }] });
-  client.promotions = [combo('solo', 'Solo Completo', 40.75), combo('familia', 'Família Petisbar', 121.07), combo('casal', 'Casal Econômico', 60.54)];
+  client.promotions = [combo('solo', 'Solo Completo', 40.75), combo('familia', 'Família Petisbar', 121.07), combo('casal', 'Casal Econômico', 60.54), combo('dividir', 'Pra Dividir… ou Não', 81.51)];
   client.renderPromotions();
   const html = element('combo-catalog').innerHTML;
-  assert.ok(html.indexOf('Família Petisbar') < html.indexOf('Casal Econômico'));
+  assert.ok(html.indexOf('Pra Dividir') < html.indexOf('Casal Econômico'));
   assert.ok(html.indexOf('Casal Econômico') < html.indexOf('Solo Completo'));
+  assert.ok(html.indexOf('Solo Completo') < html.indexOf('Família Petisbar'));
 });
 
 test('caipirinha somente retirada e some da entrega', () => {
