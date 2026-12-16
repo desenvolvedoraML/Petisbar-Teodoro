@@ -216,7 +216,7 @@ const API = {
     return (await this._request(`/recipe-cards/${encodeURIComponent(card.id)}`, {
       method: 'PUT',
       body: JSON.stringify({
-        name: card.name, productId: card.productId || null, status: card.status,
+        nutrition: card.nutrition ?? undefined, name: card.name, productId: card.productId || null, status: card.status,
         outputYield: card.outputYield ?? null, outputUnit: card.outputUnit || null,
         packagingCapacity: card.packagingCapacity ?? null,
         packagingCapacityUnit: card.packagingCapacityUnit || null,
@@ -234,7 +234,7 @@ const API = {
     return this._mapServerTechnicalSheet((await this._request(`/technical-sheets/${encodeURIComponent(sheet.produtoId)}`, {
       method: 'PUT',
       body: JSON.stringify({
-        id: sheet.id,
+        id: sheet.id, nutrition: sheet.nutrition ?? undefined,
         rendimento: sheet.rendimento || 1,
         modoPreparo: sheet.modoPreparo || '',
         itens: (sheet.itens || [])
@@ -402,7 +402,7 @@ const API = {
 
   _mapServerIngredient(ingredient) {
     return {
-      id: ingredient.id,
+      id: ingredient.id, nutrition: ingredient.nutrition,
       sku: ingredient.sku || '',
       nome: ingredient.name,
       categoria: ingredient.category,
@@ -423,7 +423,7 @@ const API = {
 
   _mapServerTechnicalSheet(sheet) {
     return {
-      id: sheet.id,
+      id: sheet.id, nutrition: sheet.nutrition ?? undefined,
       produtoId: sheet.productId,
       rendimento: Number(sheet.rendimento || 1),
       modoPreparo: sheet.modoPreparo || '',

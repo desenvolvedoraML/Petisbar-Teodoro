@@ -228,6 +228,7 @@ const IngredientesModule = {
               <span class="form-label" style="margin:0">Ingrediente ativo</span>
             </label>
           </div>
+          ${NutritionUI.ingredient(item?.nutrition)}
         </form>
       `,
       confirmLabel: editing ? 'Salvar' : 'Cadastrar',
@@ -241,6 +242,12 @@ const IngredientesModule = {
     if (!form.checkValidity()) { form.reportValidity(); return; }
 
     const fd = new FormData(form);
+    const nutrition = NutritionUI.read(form);
+    if (nutrition.status === 'complete' && [...Nutrition.keys,'source','reference','state','date'].some(key => nutrition[key] == null)) {
+      form.querySelector('details').open = true;
+      UI.toast('Preencha os nutrientes, fonte, referência, estado e data ou marque como incompleto.', 'warning');
+      return;
+    }
     const custoUnitario = parseFloat(fd.get('custoUnitario'));
     const estoqueAtual  = parseFloat(fd.get('estoqueAtual'));
     const estoqueMinimo = parseFloat(fd.get('estoqueMinimo'));
@@ -253,6 +260,8 @@ const IngredientesModule = {
     if (estoqueMinimo < 0) { UI.toast('Estoque mínimo não pode ser negativo', 'danger'); return; }
 
     const data = {
+      nutrition,
+      sku: this._items.find(i => i.id === fd.get('id'))?.sku,
       id:            fd.get('id') || `i-${Utils.uid()}`,
       nome:          fd.get('nome').trim(),
       categoria:     fd.get('categoria'),
@@ -295,6 +304,7 @@ const IngredientesModule = {
     }
 
     Stores.ingredientes.set(this._items);
+    FichasModule.setData({ ingredientes: this._items });
     UI.closeModal();
     this._render();
   },
@@ -332,6 +342,7 @@ const IngredientesModule = {
         }
         this._items = this._items.filter(i => i.id !== id);
         Stores.ingredientes.set(this._items);
+        FichasModule.setData({ ingredientes: this._items });
         UI.closeModal();
         UI.toast('Ingrediente excluído', 'info');
         this._render();

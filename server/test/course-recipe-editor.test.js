@@ -8,6 +8,7 @@ test('apresenta receita importada na navegação e no editor padrão de ficha t�
   const sidebar={innerHTML:'',querySelectorAll:()=>[]};
   const editor={innerHTML:'',dataset:{},addEventListener(){}};
   const context=vm.createContext({
+    NutritionUI:{mount(){}},
     document:{getElementById:id=>id==='ficha-produto-list'?sidebar:editor,querySelectorAll:()=>[]},
     API:{isServerMode:()=>true,hasPermission:()=>true},
     Storage:{getState:()=>({settings:{}})},Stores:{},
@@ -30,6 +31,7 @@ test('apresenta receita importada na navegação e no editor padrão de ficha t�
 test('fichas do curso exibem vínculos existentes sem pedir seleção manual',()=>{
   const editor={innerHTML:'',dataset:{},addEventListener(){}};
   const context=vm.createContext({
+    NutritionUI:{mount(){}},
     document:{getElementById:id=>id==='ficha-editor'?editor:null,querySelectorAll:()=>[]},
     API:{isServerMode:()=>true,hasPermission:()=>true},
     Storage:{getState:()=>({settings:{}})},Stores:{},

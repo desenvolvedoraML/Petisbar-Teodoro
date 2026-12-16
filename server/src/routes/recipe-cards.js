@@ -2,6 +2,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { calculateRecipeCardCosts } from '../domain/course-potato-recipes.js';
 import { resolveRecipeComponentLink } from '../domain/recipe-card-linking.js';
 import { z } from 'zod';
+import { recipeNutrition } from '../domain/nutrition.js';
 
 const itemSchema=z.object({
   id:z.string().min(1).max(160).optional(),
@@ -14,6 +15,7 @@ const itemSchema=z.object({
   pendingNote:z.string().max(1000).default(''),
 }).refine(item=>!(item.ingredientId&&item.preparationId),{message:'item_cannot_link_ingredient_and_preparation'}).refine(item=>item.quantity!==null||item.pendingNote.trim().length>0,{message:'pending_quantity_requires_note'});
 const cardSchema=z.object({
+  nutrition:recipeNutrition,
   name:z.string().trim().min(1).max(200),
   productId:z.string().min(1).max(100).nullable().optional(),
   status:z.enum(['incomplete','draft','ready']),
@@ -30,7 +32,7 @@ export default async function recipeCardRoutes(app) {
   app.get('/recipe-cards', { preHandler: requirePermission('catalog.read') }, async () => {
     const [cardsResult, itemsResult] = await Promise.all([
       app.db.query(`
-        SELECT rc.id,rc.code,rc.recipe_type,rc.name,rc.product_id,rc.status,rc.output_yield,rc.output_unit,
+        SELECT rc.id,rc.code,rc.recipe_type,rc.name,rc.product_id,rc.status,rc.output_yield,rc.output_unit,rc.nutrition,
           rc.packaging_capacity,rc.packaging_capacity_unit,rc.preparation_method,rc.pending_notes,rc.source,
           p.name AS linked_product_name
         FROM recipe_cards rc LEFT JOIN products p ON p.id=rc.product_id
@@ -52,7 +54,7 @@ export default async function recipeCardRoutes(app) {
       const card={
         id:row.id,code:row.code,recipeType:row.recipe_type,name:row.name,productId:row.product_id,
         linkedProductName:row.linked_product_name,status:row.status,
-        outputYield:row.output_yield===null?null:Number(row.output_yield),outputUnit:row.output_unit,
+        nutrition:row.nutrition,outputYield:row.output_yield===null?null:Number(row.output_yield),outputUnit:row.output_unit,
         packagingCapacity:row.packaging_capacity===null?null:Number(row.packaging_capacity),
         packagingCapacityUnit:row.packaging_capacity_unit,preparationMethod:row.preparation_method,
         pendingNotes:row.pending_notes,source:row.source,items:[],ingredientsById,
@@ -116,10 +118,10 @@ export default async function recipeCardRoutes(app) {
       if(itemIds.some(itemId=>!existingIds.has(itemId))){await client.query('ROLLBACK');return reply.code(400).send({error:'recipe_item_mismatch'});}
       const updated=await client.query(`
         UPDATE recipe_cards SET name=$2,product_id=$3,status=$4,output_yield=$5,output_unit=$6,
-          packaging_capacity=$7,packaging_capacity_unit=$8,preparation_method=$9,pending_notes=$10,updated_at=now()
+          packaging_capacity=$7,packaging_capacity_unit=$8,preparation_method=$9,pending_notes=$10,nutrition=COALESCE($11,nutrition),updated_at=now()
         WHERE id=$1 RETURNING id
       `,[id,card.name,card.productId||null,card.status,card.outputYield,card.outputUnit||null,
-        card.packagingCapacity,card.packagingCapacityUnit||null,card.preparationMethod,card.pendingNotes]);
+        card.packagingCapacity,card.packagingCapacityUnit||null,card.preparationMethod,card.pendingNotes,card.nutrition]);
       await client.query('DELETE FROM recipe_card_items WHERE recipe_id=$1',[id]);
       for(let index=0;index<card.items.length;index++){
         const item=card.items[index];
