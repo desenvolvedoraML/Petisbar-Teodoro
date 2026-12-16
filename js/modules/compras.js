@@ -606,10 +606,12 @@ const ComprasModule = {
       body: `
         <div class="form-row">
           <div class="form-group" style="flex:2">
-            <label class="form-label">Fornecedor</label>
-            <select class="form-input" id="cmp-forn">
-              ${fornecedores.map(f => `<option value="${f.id}">${Utils.escapeHtml(f.nome)}</option>`).join('')}
-            </select>
+            <label class="form-label" for="cmp-forn">Fornecedor</label>
+            <input class="form-input" id="cmp-forn" list="cmp-forn-list" placeholder="Digite ou selecione um fornecedor" maxlength="200" autocomplete="off">
+            <datalist id="cmp-forn-list">
+              ${fornecedores.map(f => `<option value="${Utils.escapeHtml(f.nome)}"></option>`).join('')}
+            </datalist>
+            <small class="purchase-form__hint">Opcional. Você pode digitar o nome mesmo sem cadastro.</small>
           </div>
           <div class="form-group">
             <label class="form-label">Data</label>
@@ -631,13 +633,17 @@ const ComprasModule = {
       `,
       confirmLabel: 'Criar Pedido',
       onConfirm: async () => {
-        const fornId   = document.getElementById('cmp-forn')?.value;
+        const fornecedorNome = document.getElementById('cmp-forn')?.value?.trim() || '';
+        const forn = fornecedores.find(f => f.nome.trim().toLocaleLowerCase('pt-BR') === fornecedorNome.toLocaleLowerCase('pt-BR'));
+        const fornId = forn?.id || null;
         const data     = document.getElementById('cmp-data')?.value;
         const pgto     = document.getElementById('cmp-pgto')?.value?.trim();
         const obs      = document.getElementById('cmp-obs')?.value?.trim();
-        const forn     = fornecedores.find(f => f.id === fornId);
-
-        if (!itens.length) { UI.toast('Adicione pelo menos um item.', 'error'); return; }
+        if (!itens.length) { UI.toast('Adicione pelo menos um item.', 'warning'); return; }
+        if (itens.some(item => !Number.isFinite(item.quantidade) || item.quantidade <= 0 || !item.unidade.trim() || !Number.isFinite(item.custoUnitario) || item.custoUnitario < 0)) {
+          UI.toast('Confira a quantidade, a unidade e o preço dos itens.', 'warning');
+          return;
+        }
 
         // Calculate subtotals and total
         const itensFinal = itens.map(it => {
@@ -651,7 +657,7 @@ const ComprasModule = {
           try {
             const saved = await API.createServerPurchase({
               fornecedorId: fornId,
-              fornecedorNome: forn?.nome || 'Desconhecido',
+              fornecedorNome: forn?.nome || fornecedorNome || 'Fornecedor não informado',
               status: 'Aprovado',
               tipo: 'manual',
               itens: itensFinal,
@@ -665,16 +671,21 @@ const ComprasModule = {
             UI.toast('Pedido de compra criado!', 'success');
             this._render();
             this._bindEvents();
-          } catch {
-            UI.toast('Não foi possível criar a compra.', 'danger');
+          } catch (error) {
+            console.error('Falha ao criar compra:', error);
+            const message = error.status === 400 ? 'Confira os dados da compra e tente novamente.'
+              : error.status === 403 ? 'Sua conta não tem permissão para registrar compras.'
+              : 'Não foi possível criar a compra. Verifique a conexão e tente novamente.';
+            UI.toast(message, 'danger');
           }
           return;
         }
 
         const compras = Stores.compras.get();
         const maxNum  = compras.reduce((m, c) => Math.max(m, c.numeroPedidoCompra || 0), 0);
-        compras.unshift({ id: `cmp-${Date.now()}`, numeroPedidoCompra: maxNum + 1, fornecedorId: fornId, fornecedorNome: forn?.nome || 'Desconhecido', status: 'Aprovado', tipo: 'manual', itens: itensFinal, total, observacoes: obs, dataCompra: data, dataRecebimento: '', notaFiscal: '', formaPagamento: pgto });
+        compras.unshift({ id: `cmp-${Date.now()}`, numeroPedidoCompra: maxNum + 1, fornecedorId: fornId, fornecedorNome: forn?.nome || fornecedorNome || 'Fornecedor não informado', status: 'Aprovado', tipo: 'manual', itens: itensFinal, total, observacoes: obs, dataCompra: data, dataRecebimento: '', notaFiscal: '', formaPagamento: pgto });
         Stores.compras.set(compras);
+        UI.closeModal();
         UI.toast('Pedido de compra criado!', 'success');
         this._render();
         this._bindEvents();
