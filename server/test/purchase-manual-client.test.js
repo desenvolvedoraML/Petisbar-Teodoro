@@ -9,16 +9,26 @@ function fixture(suppliers = []) {
   let modal;
   const notices = [];
   const submitted = [];
+  let input;
+  let results;
+  const container = {
+    set innerHTML(value) {
+      input = { dataset: { cmpItItem: '0' }, value: '', handlers: {}, setAttribute() {}, addEventListener(type, fn) { this.handlers[type] = fn; } };
+      results = { hidden: true, handlers: {}, set innerHTML(value) { this.html = value; }, querySelectorAll() { return [{ dataset: { cmpResultado: '0' }, addEventListener(type, fn) { results.handlers[type] = fn; } }]; } };
+    },
+    querySelectorAll(selector) { return selector === '[data-cmp-it-item]' ? [input] : []; },
+    querySelector() { return null; },
+  };
   const fields = {
     'cmp-forn': { value: '' },
     'cmp-data': { value: '2026-12-16' },
     'cmp-pgto': { value: '' },
     'cmp-obs': { value: '' },
-    'cmp-itens': { innerHTML: '', querySelectorAll: () => [], querySelector: () => null },
+    'cmp-itens': container,
   };
   const context = vm.createContext({
     console,
-    document: { getElementById: id => fields[id] },
+    document: { getElementById: id => id === 'cmp-resultados-0' ? results : fields[id] },
     setTimeout: callback => callback(),
     Utils: { escapeHtml: String },
     API: { createServerPurchase: async purchase => { submitted.push(purchase); return { id: 'created' }; } },
@@ -33,6 +43,9 @@ function fixture(suppliers = []) {
   module._render = () => {};
   module._bindEvents = () => {};
   module._abrirModalNovaCompra();
+  input.value = 'arroz';
+  input.handlers.input();
+  results.handlers.click();
   return { modal, fields, submitted, notices };
 }
 

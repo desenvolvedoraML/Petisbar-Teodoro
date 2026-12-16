@@ -567,28 +567,64 @@ const ComprasModule = {
     ];
     let itens  = [];
 
+    const normalizarBusca = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').trim();
+    const novoItem = () => ({ chave: '', nome: '', quantidade: 1, unidade: 'un', custoUnitario: 0 });
+
     const renderItens = () => {
       const cont = document.getElementById('cmp-itens');
       if (!cont) return;
       cont.innerHTML = itens.map((it, idx) => `
-        <div style="display:grid;grid-template-columns:1fr 80px 60px 90px 28px;gap:6px;align-items:center;margin-bottom:6px">
-          <select class="form-input" data-cmp-it-item="${idx}">
-            ${opcoes.map(o => `<option value="${o.chave}" ${o.chave === it.chave ? 'selected' : ''}>${o.tipo === 'produto' ? 'Produto · ' : ''}${Utils.escapeHtml(o.nome)}</option>`).join('')}
-          </select>
-          <input type="number" class="form-input" data-cmp-it-qty="${idx}" min="0.001" step="0.001" value="${it.quantidade}" placeholder="Qtd">
-          <input type="text" class="form-input" data-cmp-it-un="${idx}" value="${it.unidade}" placeholder="un">
-          <input type="number" class="form-input" data-cmp-it-custo="${idx}" min="0" step="0.01" value="${it.custoUnitario}" placeholder="R$/un">
-          <button class="btn-icon btn-icon--danger" data-cmp-it-del="${idx}" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+        <div style="display:grid;grid-template-columns:minmax(160px,1fr) 80px 60px 90px 28px;gap:6px;align-items:start;margin-bottom:12px">
+          <div style="position:relative;min-width:0">
+            <input class="form-input" data-cmp-it-item="${idx}" value="${Utils.escapeHtml(it.nome)}" placeholder="Digite para buscar um item" autocomplete="off" role="combobox" aria-label="Buscar ingrediente ou produto" aria-autocomplete="list" aria-expanded="false" aria-controls="cmp-resultados-${idx}">
+            <div id="cmp-resultados-${idx}" role="listbox" hidden style="position:absolute;z-index:20;top:100%;left:0;right:0;max-height:220px;overflow:auto;background:var(--bg-card, #1d1d1d);border:1px solid #666;border-radius:6px;box-shadow:0 8px 20px #0008"></div>
+          </div>
+          <input type="number" class="form-input" data-cmp-it-qty="${idx}" min="0.001" step="0.001" value="${it.quantidade}" placeholder="Qtd" aria-label="Quantidade">
+          <input type="text" class="form-input" data-cmp-it-un="${idx}" value="${Utils.escapeHtml(it.unidade)}" placeholder="un" aria-label="Unidade">
+          <input type="number" class="form-input" data-cmp-it-custo="${idx}" min="0" step="0.01" value="${it.custoUnitario}" placeholder="R$/un" aria-label="Preço por unidade">
+          <button class="btn-icon btn-icon--danger" data-cmp-it-del="${idx}" type="button" aria-label="Remover item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
         </div>
       `).join('') + `<button class="btn btn-ghost" id="cmp-add-item" type="button" style="font-size:var(--text-sm)">+ Adicionar item</button>`;
 
-      cont.querySelectorAll('[data-cmp-it-item]').forEach(sel => {
-        sel.addEventListener('change', e => {
-          const idx = parseInt(e.target.dataset.cmpItItem);
-          const option = opcoes.find(o => o.chave === e.target.value);
-          if (option) {
-            itens[idx] = { ...itens[idx], chave: option.chave, ingredienteId: option.tipo === 'ingrediente' ? option.id : undefined, produtoId: option.tipo === 'produto' ? option.id : undefined, nome: option.nome, unidade: option.unidadeBase, custoUnitario: option.custoBase };
-            renderItens();
+      cont.querySelectorAll('[data-cmp-it-item]').forEach(input => {
+        const idx = Number(input.dataset.cmpItItem);
+        const resultados = document.getElementById(`cmp-resultados-${idx}`);
+        let correspondencias = [];
+        let ativo = -1;
+        const fechar = () => { resultados.hidden = true; input.setAttribute('aria-expanded', 'false'); };
+        const escolher = option => {
+          itens[idx] = { ...itens[idx], chave: option.chave, ingredienteId: option.tipo === 'ingrediente' ? option.id : undefined, produtoId: option.tipo === 'produto' ? option.id : undefined, nome: option.nome, unidade: option.unidadeBase, custoUnitario: option.custoBase };
+          renderItens();
+        };
+        const buscar = () => {
+          const termo = normalizarBusca(input.value);
+          correspondencias = opcoes.filter(o => normalizarBusca(o.nome).includes(termo)).slice(0, 20);
+          ativo = -1;
+          resultados.innerHTML = correspondencias.length ? correspondencias.map((o, n) => `<button type="button" role="option" data-cmp-resultado="${n}" style="display:block;width:100%;padding:10px 12px;text-align:left;background:transparent;color:inherit;border:0;cursor:pointer">${Utils.escapeHtml(o.nome)} <small style="opacity:.65">${o.tipo === 'produto' ? 'Produto' : 'Ingrediente'} · ${Utils.escapeHtml(o.unidadeBase)}</small></button>`).join('') : '<div style="padding:12px;opacity:.75">Nenhum item encontrado.</div>';
+          resultados.hidden = false;
+          input.setAttribute('aria-expanded', 'true');
+          resultados.querySelectorAll('[data-cmp-resultado]').forEach(botao => {
+            botao.addEventListener('mousedown', e => e.preventDefault());
+            botao.addEventListener('click', () => escolher(correspondencias[Number(botao.dataset.cmpResultado)]));
+          });
+        };
+        input.addEventListener('focus', buscar);
+        input.addEventListener('input', () => {
+          itens[idx] = { ...itens[idx], chave: '', ingredienteId: undefined, produtoId: undefined, nome: input.value };
+          buscar();
+        });
+        input.addEventListener('blur', fechar);
+        input.addEventListener('keydown', e => {
+          if (e.key === 'Escape') { fechar(); return; }
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (resultados.hidden) buscar();
+            if (!correspondencias.length) return;
+            ativo = e.key === 'ArrowDown' ? (ativo + 1) % correspondencias.length : (ativo <= 0 ? correspondencias.length - 1 : ativo - 1);
+            resultados.querySelectorAll('[data-cmp-resultado]').forEach((botao, n) => { botao.style.background = n === ativo ? '#5a4a27' : 'transparent'; botao.setAttribute('aria-selected', n === ativo ? 'true' : 'false'); });
+          } else if (e.key === 'Enter' && !resultados.hidden && correspondencias.length) {
+            e.preventDefault();
+            escolher(correspondencias[ativo < 0 ? 0 : ativo]);
           }
         });
       });
@@ -597,7 +633,7 @@ const ComprasModule = {
       cont.querySelectorAll('[data-cmp-it-custo]').forEach(el => el.addEventListener('input', e => { itens[parseInt(e.target.dataset.cmpItCusto)].custoUnitario = parseFloat(e.target.value) || 0; }));
       cont.querySelectorAll('[data-cmp-it-del]').forEach(btn => btn.addEventListener('click', e => { itens.splice(parseInt(e.target.closest('[data-cmp-it-del]').dataset.cmpItDel), 1); renderItens(); }));
       const addBtn = cont.querySelector('#cmp-add-item');
-      if (addBtn) addBtn.addEventListener('click', () => { const o = opcoes[0]; if (o) itens.push({ chave: o.chave, ingredienteId: o.tipo === 'ingrediente' ? o.id : undefined, produtoId: o.tipo === 'produto' ? o.id : undefined, nome: o.nome, quantidade: 1, unidade: o.unidadeBase, custoUnitario: o.custoBase }); renderItens(); });
+      if (addBtn) addBtn.addEventListener('click', () => { itens.push(novoItem()); renderItens(); });
     };
 
     UI.openModal({
@@ -640,6 +676,7 @@ const ComprasModule = {
         const pgto     = document.getElementById('cmp-pgto')?.value?.trim();
         const obs      = document.getElementById('cmp-obs')?.value?.trim();
         if (!itens.length) { UI.toast('Adicione pelo menos um item.', 'warning'); return; }
+        if (itens.some(item => !item.chave)) { UI.toast('Pesquise e selecione um item em cada linha.', 'warning'); return; }
         if (itens.some(item => !Number.isFinite(item.quantidade) || item.quantidade <= 0 || !item.unidade.trim() || !Number.isFinite(item.custoUnitario) || item.custoUnitario < 0)) {
           UI.toast('Confira a quantidade, a unidade e o preço dos itens.', 'warning');
           return;
@@ -693,7 +730,7 @@ const ComprasModule = {
     });
 
     // Start with one empty item
-    if (opcoes.length) { const o = opcoes[0]; itens = [{ chave: o.chave, ingredienteId: o.tipo === 'ingrediente' ? o.id : undefined, produtoId: o.tipo === 'produto' ? o.id : undefined, nome: o.nome, quantidade: 1, unidade: o.unidadeBase, custoUnitario: o.custoBase }]; }
+    itens = [novoItem()];
     setTimeout(() => renderItens(), 50);
   },
 
