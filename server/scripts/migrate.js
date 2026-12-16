@@ -19,7 +19,10 @@ try {
   for (const file of files) {
     const exists = await client.query('SELECT 1 FROM schema_migrations WHERE version = $1', [file]);
     if (exists.rowCount) continue;
-    await client.query(await readFile(join(migrationsDir, file), 'utf8'));
+    const result = await client.query(await readFile(join(migrationsDir, file), 'utf8'));
+    if (file === '047_rename_acai_caixa.sql') {
+      console.log(`Cadastro de açaí atualizado: ${result.rowCount} ingrediente(s)`);
+    }
     await client.query('INSERT INTO schema_migrations (version) VALUES ($1)', [file]);
     console.log(`Aplicada: ${file}`);
   }
