@@ -157,8 +157,8 @@ const ComprasModule = {
       && Boolean(c.notaFiscal || String(c.observacoes || '').startsWith('Importado via'));
     const acoes = {
       Rascunho: `<button class="btn btn-ghost" data-cmp-action="editar" data-cmp-id="${c.id}">Editar itens e vínculos</button> <button class="btn ${importedReceipt ? 'btn-primary' : 'btn-ghost'}" data-cmp-action="aprovar" data-cmp-id="${c.id}">${importedReceipt ? 'Aprovar e lançar entrada' : 'Aprovar'}</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
-      Aprovado: `<button class="btn btn-primary" data-cmp-action="pedido" data-cmp-id="${c.id}">Marcar como Pedido</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
-      Pedido:   `<button class="btn btn-primary" data-cmp-action="receber" data-cmp-id="${c.id}">Confirmar Recebimento</button>`,
+      Aprovado: `<button class="btn btn-ghost" data-cmp-action="editar" data-cmp-id="${c.id}">Editar compra</button> <button class="btn btn-primary" data-cmp-action="pedido" data-cmp-id="${c.id}">Marcar como Pedido</button> <button class="btn btn-ghost" data-cmp-action="cancelar" data-cmp-id="${c.id}">Cancelar</button>`,
+      Pedido:   `<button class="btn btn-ghost" data-cmp-action="editar" data-cmp-id="${c.id}">Editar compra</button> <button class="btn btn-primary" data-cmp-action="receber" data-cmp-id="${c.id}">Confirmar Recebimento</button>`,
     };
 
     return `
@@ -735,7 +735,7 @@ const ComprasModule = {
   },
 
   _abrirModalEditarCompra(compra) {
-    if (!compra || compra.status !== 'Rascunho') return;
+    if (!compra || !['Rascunho', 'Aprovado', 'Pedido'].includes(compra.status)) return;
     const fornecedores = this._getFornecedores().filter(f => f.ativo || f.id === compra.fornecedorId);
     const ings = this._getIngredientes().filter(i => i.ativo);
     const produtos = this._getProdutos().filter(p => p.ativo);

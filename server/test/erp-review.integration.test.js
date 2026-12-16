@@ -152,6 +152,14 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       const i=(await q('SELECT current_stock,unit_cost FROM ingredients WHERE id=$1',[ingredient])).rows[0];assert.equal(Number(i.current_stock),2);assert.equal(Number(i.unit_cost),20);
       assert.equal(Number((await q("SELECT count(*) FROM stock_movements WHERE reference=$1",[p.id])).rows[0].count),1);
       const draft=await call('POST','/purchases',{fornecedorNome:tag,status:'Rascunho',itens:[{nome:'Item sem vínculo 1',quantidade:1,unidade:'un',custoUnitario:2},{nome:'Item sem vínculo 2',quantidade:1,unidade:'un',custoUnitario:3}]},true,201);
+      const approved=(await call('POST','/purchases',{fornecedorNome:tag,status:'Aprovado',itens:[{ingredienteId:ingredient,quantidade:1,unidade:'L',custoUnitario:14.5}]},true,201)).data;
+      const corrected=(await call('PATCH',`/purchases/${approved.id}`,{fornecedorNome:tag,observacoes:'Corrigida para duas caixas de 10 L',itens:[{ingredienteId:ingredient,quantidade:20,unidade:'L',custoUnitario:14.5}]})).data;
+      assert.equal(corrected.status,'Aprovado');assert.equal(Number(corrected.total),290);assert.equal(Number(corrected.itens[0].quantidade),20);
+      await call('PATCH',`/purchases/${approved.id}/status`,{status:'Pedido'});
+      const orderedEdit=(await call('PATCH',`/purchases/${approved.id}`,{fornecedorNome:tag,observacoes:'Corrigido antes de receber',itens:[{ingredienteId:ingredient,quantidade:10,unidade:'L',custoUnitario:14.5}]})).data;
+      assert.equal(orderedEdit.status,'Pedido');assert.equal(Number(orderedEdit.total),145);
+      await call('PATCH',`/purchases/${approved.id}/status`,{status:'Recebido'});
+      await call('PATCH',`/purchases/${approved.id}`,{fornecedorNome:tag,observacoes:'Bloqueado após recebimento',itens:[{ingredienteId:ingredient,quantidade:1,unidade:'L',custoUnitario:14.5}]},true,409);
       await call('PATCH',`/purchases/${draft.data.id}/status`,{status:'Cancelado'});
       await call('PATCH',`/purchases/${draft.data.id}/status`,{status:'Recebido'},true,409);
     });

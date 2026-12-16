@@ -363,7 +363,7 @@ export default async function purchasesRoutes(app) {
         await client.query('ROLLBACK');
         return reply.code(404).send({ error: 'purchase_not_found' });
       }
-      if (current.rows[0].status !== 'Rascunho') {
+      if (!['Rascunho', 'Aprovado', 'Pedido'].includes(current.rows[0].status)) {
         await client.query('ROLLBACK');
         return reply.code(409).send({ error: 'purchase_not_editable' });
       }
