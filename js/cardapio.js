@@ -294,6 +294,7 @@ const Cardapio = {
     document.getElementById('catalog').addEventListener('click',e=>{if(e.target.closest('[data-retry]')){this.refresh();return}const button=e.target.closest('[data-action]');if(button){if(button.dataset.action==='inc')this.beginAdd(button.dataset.id);else this.change(button.dataset.id,-1)}});
     document.getElementById('combo-catalog').addEventListener('click',e=>{const promoButton=e.target.closest('[data-promo-add]');if(promoButton){this.beginAdd(promoButton.dataset.promoAdd);return}const button=e.target.closest('[data-combo-add]');if(button){const promotion=this.promotions.find(item=>item.id===button.dataset.comboAdd);if(promotion)this.beginCombo(promotion);}});
     document.getElementById('featured-catalog').addEventListener('click',e=>{const button=e.target.closest('[data-featured-add]');if(button)this.beginAdd(button.dataset.featuredAdd)});
+    document.getElementById('customization-content').addEventListener('change', () => this.refreshNutrition());
     document.getElementById('customization-content').addEventListener('change',e=>{if(this.pendingCombo&&(e.target.matches('[data-combo-product]'))){this.captureComboDraft();this.renderComboCustomization();}});
     document.getElementById('customization-content').addEventListener('click',e=>{const button=e.target.closest('[data-combo-quantity]');if(!button||!this.pendingCombo)return;const group=this.pendingCombo.groups.find(item=>item.id===button.dataset.groupId);if(!group)return;this.captureComboDraft();const count=this.pendingComboCounts.get(group.id)||group.requiredQuantity;const next=Math.max(group.requiredQuantity,Math.min(group.maxQuantity,count+Number(button.dataset.comboQuantity)));this.pendingComboCounts.set(group.id,next);this.renderComboCustomization();});
     document.getElementById('catalog').addEventListener('change',e=>{if(e.target.matches('[data-flavored-ice]')){this.flavoredIce.set(e.target.dataset.flavoredIce,e.target.checked);if(this.coupon)this.clearCoupon('Opção alterada. Aplique o cupom novamente.');this.renderCart()}});
@@ -409,6 +410,7 @@ const Cardapio = {
     const comboPrices=promotion.discount_percent!=null?this.comboFromPrice(promotion):null;const pricingHelp=promotion.discount_percent!=null?(comboPrices?`De ${this.money(comboPrices.normal)} por a partir de ${this.money(comboPrices.final)}, conforme os itens escolhidos.`:'Preço especial conforme os itens escolhidos.'):`Preço base: ${this.money(Number(promotion.combo_price))}. Acréscimos por escolha aparecem ao lado dos itens.`;
     document.getElementById('customization-content').innerHTML=`<div class="customization-intro"><div><strong>${this.escape(this.stripDiscountText(promotion.description||promotion.name))}</strong><span>${pricingHelp}</span></div></div>${html}<p class="customization-help">Cada unidade pode ter opções próprias.</p>`;
     document.getElementById('customization-add').textContent='Adicionar combo';
+    this.refreshNutrition();
   },
   readComboSelection(){
     const promotion=this.pendingCombo;if(!promotion)return null;const selections=[];
@@ -493,6 +495,35 @@ const Cardapio = {
       ${this.photoMarkup(product.photo_url, 'customization-image')}
       <div><strong>${this.escape(this.displayName(product))}</strong>${this.launchPromoBadge(product)}<span>${this.catalogPrice(product)} · escolha como você prefere</span></div>
       </div>${groups}<p class="customization-help">${config.groups.some(group=>group.key==='gift')?'Preço base do pote, sem surpresa: você só paga a mais se turbinar. A paçoca é presente, sem custo.':'As opções escolhidas aparecem junto ao item no pedido.'}</p>`;
+    this.refreshNutrition();
+  },
+  // Disabled until approval. No public endpoint or ingredient data is exposed.
+  nutritionPreview: null,
+  async refreshNutrition() {
+    if (!this.nutritionPreview) return;
+    const root = document.getElementById('customization-content');
+    const token = this.nutritionRequest = Symbol();
+    root.querySelector('[data-nutrition]')?.remove();
+    const slots = this.pendingCombo ? [...root.querySelectorAll('[data-combo-slot]')] : [root];
+    const lines = slots.map(slot => {
+      const options = {};
+      for (const input of slot.querySelectorAll('input:checked')) {
+        const key = input.dataset.optionKey || input.name.replace(/^custom-/, '');
+        if (input.type === 'checkbox') (options[key] ||= []).push(input.value);
+        else options[key] = input.value;
+      }
+      return {productId: this.pendingCombo ? slot.querySelector('[data-combo-product]')?.value : this.pendingCustomization?.product.id, quantity:1, options};
+    });
+    try {
+      const {total} = await this.nutritionPreview(lines);
+      if (!total || this.nutritionRequest !== token) return;
+      const info = document.createElement('details');
+      info.dataset.nutrition = '';
+      const title = document.createElement('summary');
+      title.textContent = Math.round(total.kcal) + ' kcal estimadas por ' + (this.pendingCombo ? 'combo' : 'porção');
+      info.append(title, 'Proteínas ' + total.protein.toFixed(1) + ' g · Carboidratos ' + total.carbs.toFixed(1) + ' g · Gorduras ' + total.fat.toFixed(1) + ' g');
+      root.append(info);
+    } catch { /* Nutrition availability must never block ordering. */ }
   },
   readCustomization(){const pending=this.pendingCustomization;if(!pending)return null;const options={};for(const group of pending.config.groups){const type=group.type||'radio';const inputs=[...document.querySelectorAll(`input[name="custom-${group.key}"]`)];const selected=inputs.filter(input=>input.checked).map(input=>input.value);if(group.required&&!selected.length){this.toast(`Escolha: ${group.label}.`);return null}if(selected.length)options[group.key]=type==='checkbox'?selected:selected[0]}return options},
   confirmCustomization(){if(this.storeClosed())return;if(this.pendingCombo){const selections=this.readComboSelection();if(!selections)return;this.combos.set(crypto.randomUUID(),{promotion:this.pendingCombo,selections});this.pendingCombo=null;this.closeCustomization();if(this.coupon)this.clearCoupon('Carrinho alterado. Aplique o cupom novamente.');this.renderCart();if(typeof document.querySelector==='function')this.refreshQuote();return}const options=this.readCustomization();if(!options)return;const product=this.pendingCustomization.product;if(!Number.isFinite(this.productUnitPrice(product,options))){this.toast('Preço indisponível. Atualize o cardápio.');return}this.change(product.id,1,options);this.closeCustomization()},

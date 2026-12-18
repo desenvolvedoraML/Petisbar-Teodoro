@@ -236,18 +236,19 @@ const FichasModule = {
       <div class="ficha-course-meta"><label>Rendimento<input data-card-field="outputYield" type="number" min="0.001" step="any" value="${card.outputYield??''}" placeholder="Pesar rendimento" ${disabled}></label><label>Unidade<input data-card-field="outputUnit" value="${Utils.escapeHtml(card.outputUnit||'')}" placeholder="g, ml, un" ${disabled}></label><label>Capacidade da embalagem<input data-card-field="packagingCapacity" type="number" min="0.001" step="any" value="${card.packagingCapacity??''}" ${disabled}></label><label>Unidade da embalagem<input data-card-field="packagingCapacityUnit" value="${Utils.escapeHtml(card.packagingCapacityUnit||'')}" placeholder="ml" ${disabled}></label><label>Status<select data-card-field="status" ${disabled}><option value="incomplete" ${card.status==='incomplete'?'selected':''}>Incompleta</option><option value="draft" ${card.status==='draft'?'selected':''}>Rascunho</option><option value="ready" ${card.status==='ready'?'selected':''}>Completa</option></select></label></div>
       <div class="ficha-table-wrap"><table class="ficha-table"><thead><tr><th style="width:40%">Ingrediente</th><th>Qtd.</th><th>Un.</th><th>Custo Unit.</th><th>Subtotal</th><th></th></tr></thead><tbody id="course-ficha-tbody">${items.map((item,index)=>this._renderCourseRecipeRow(card,item,index)).join('')}</tbody></table><button type="button" class="ficha-table__add" data-course-add-row ${this._canWrite?'':'disabled'}>+ Adicionar ingrediente</button></div>
       <div class="ficha-preparo"><label class="form-label" for="course-ficha-method">Modo de preparo</label><textarea class="form-input ficha-preparo__input" id="course-ficha-method" rows="7" maxlength="10000" data-card-field="preparationMethod" ${this._canWrite?'':'disabled'}>${Utils.escapeHtml(card.preparationMethod||'')}</textarea><label class="form-label" for="course-ficha-notes">Pendências e observações</label><textarea class="form-input ficha-preparo__input" id="course-ficha-notes" rows="3" maxlength="5000" data-card-field="pendingNotes" ${this._canWrite?'':'disabled'}>${Utils.escapeHtml(card.pendingNotes||'')}</textarea><div class="ficha-preparo__feedback"><p class="ficha-preparo__status" data-course-save-status role="status">${cost.complete?'Custo completo':`Custo não final: ${Utils.escapeHtml((cost.notes||[]).join(' '))}`}</p><button type="button" class="btn btn-primary" data-course-save ${this._canWrite?'':'disabled'}>Salvar ficha técnica</button></div></div>`;
+    NutritionUI.mount(container, card, this, true);
     if(!container.dataset.courseEditorBound){
       container.dataset.courseEditorBound='1';
       container.addEventListener('click',event=>{
         if(event.target.closest('[data-course-add-row]')){
           const current=this._receitasCurso.find(item=>item.id===this._activeCourseRecipeId);if(!current)return;
-          const tbody=container.querySelector('#course-ficha-tbody');tbody.insertAdjacentHTML('beforeend',this._renderCourseRecipeRow(current,{itemName:'',quantity:null,unit:'',pendingNote:''},tbody.children.length));return;
+          const tbody=container.querySelector('#course-ficha-tbody');tbody.insertAdjacentHTML('beforeend',this._renderCourseRecipeRow(current,{itemName:'',quantity:null,unit:'',pendingNote:''},tbody.children.length));this._nutritionRefresh();return;
         }
         const remove=event.target.closest('[data-course-remove-row]');
-        if(remove){remove.closest('[data-course-row]')?.remove();return;}
+        if(remove){remove.closest('[data-course-row]')?.remove();this._nutritionRefresh();return;}
         if(event.target.closest('[data-course-save]'))this._saveCourseRecipeEditor();
       });
-      const refreshRow=event=>{if(event.target.closest('[data-course-row]'))this._updateCourseRecipeRowCost(event.target.closest('[data-course-row]'));};
+      const refreshRow=event=>{if(this._activeCourseRecipeId)this._nutritionRefresh();if(event.target.closest('[data-course-row]'))this._updateCourseRecipeRowCost(event.target.closest('[data-course-row]'));};
       container.addEventListener('input',refreshRow);
       container.addEventListener('change',refreshRow);
     }
@@ -298,7 +299,7 @@ const FichasModule = {
     }
     button.disabled=true;status.textContent='Salvando no ERP…';
     try{
-      await API.saveServerRecipeCard({...card,status:value('status'),outputYield:value('outputYield')===''?null:Number(value('outputYield')),outputUnit:value('outputUnit').trim()||null,packagingCapacity:value('packagingCapacity')===''?null:Number(value('packagingCapacity')),packagingCapacityUnit:value('packagingCapacityUnit').trim()||null,preparationMethod:value('preparationMethod'),pendingNotes:value('pendingNotes'),items});
+      await API.saveServerRecipeCard({...card,nutrition:this._nutritionRefresh(),status:value('status'),outputYield:value('outputYield')===''?null:Number(value('outputYield')),outputUnit:value('outputUnit').trim()||null,packagingCapacity:value('packagingCapacity')===''?null:Number(value('packagingCapacity')),packagingCapacityUnit:value('packagingCapacityUnit').trim()||null,preparationMethod:value('preparationMethod'),pendingNotes:value('pendingNotes'),items});
       this._receitasCurso=await API.getServerRecipeCards();
       this._renderProdutoList(this._allProdutos,document.getElementById('ficha-produto-search')?.value||'');
       const saved=this._receitasCurso.find(item=>item.id===card.id);if(saved)this.selectCourseRecipe(saved);
@@ -427,6 +428,7 @@ const FichasModule = {
       </div>
     `;
 
+    NutritionUI.mount(container, ficha, this);
     this._bindEditorEvents(ficha, produto);
   },
 
@@ -591,6 +593,7 @@ const FichasModule = {
   },
 
   _refreshSummary(ficha, produto) {
+    this._nutritionRefresh?.();
     const custo  = this.calcCusto(ficha);
     const custoCompleto = this._costComplete(ficha);
     const preco  = produto.precoVenda || 0;

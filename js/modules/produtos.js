@@ -190,6 +190,8 @@ const ProdutosModule = {
     });
 
     tbody.innerHTML = items.map(p => {
+      const sheet = FichasModule.getByProduto(p.id) || FichasModule._receitasCurso.find(c => c.productId === p.id && c.recipeType === 'product' && c.status === 'ready');
+      const serving = sheet && Nutrition.calculate(sheet, FichasModule._ingredientes, FichasModule._receitasCurso).serving;
       const custo  = this.getCusto(p.id);
       const deliveryPercent = this._deliveryAllocationPercent ?? Utils.deliveryAllocationPercent(Stores.config.get());
       const deliveryAllocation = Utils.deliveryAllocationCost(p.precoVenda || 0, deliveryPercent);
@@ -229,6 +231,7 @@ const ProdutosModule = {
               ${Utils.productPhoto(p)}
               <div>
                 <div style="font-weight:600;color:var(--text-primary)">${Utils.escapeHtml(p.nome)}</div>
+                <small>${serving ? Math.round(serving.kcal) + ' kcal estimadas/porção base' : 'Nutrição pendente'}</small>
                 ${p.sku ? `<div style="font-size:var(--text-xs);color:var(--text-muted)">${Utils.escapeHtml(p.sku)}</div>` : (p.codigo ? `<div style="font-size:var(--text-xs);color:var(--text-muted)">${Utils.escapeHtml(p.codigo)}</div>` : '')}
               </div>
             </div>
