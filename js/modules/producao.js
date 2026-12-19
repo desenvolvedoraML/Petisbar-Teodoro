@@ -359,6 +359,8 @@ const ProducaoModule = {
     const details = Object.entries(options).flatMap(([key, selection]) => {
       if (key === 'note' || key.startsWith('_')) return [];
       const label = (Object.hasOwn(labels, key) ? labels[key] : key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ')).trim();
+      const snapshotLabel = options._labels?.[key];
+      if (typeof snapshotLabel === 'string' && snapshotLabel.trim()) return [`${key === 'gift' ? 'Presente' : label}: ${snapshotLabel}`];
       const values = [selection].flat().flatMap(value => {
         if (value === true) return ['Sim'];
         if (typeof value === 'number' && Number.isFinite(value)) return [String(value)];

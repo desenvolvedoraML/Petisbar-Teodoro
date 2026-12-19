@@ -1,6 +1,12 @@
 import { stockComponents } from './recipe-requirements.js';
 const roundMoney = value => Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 
+const batidinhaFlavors = Object.freeze({
+  tradicional: 'Tradicional', 'creme-de-ninho': 'Creme de Ninho',
+  'creme-de-maracuja': 'Creme de Maracujá', 'creme-de-morango': 'Creme de Morango',
+  natural: 'Tradicional', maracuja: 'Creme de Maracujá', morango: 'Creme de Morango',
+});
+
 export function pricesMatch(requested, priced) {
   const optionsKey=value=>JSON.stringify(Object.fromEntries(Object.entries(value||{}).filter(([key,option])=>option!==false&&!key.startsWith('_'))));
   return requested.every((item,index) => Number.isFinite(item.expectedUnitPrice) && priced.items.some((line,lineIndex) =>
@@ -56,7 +62,7 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
       }
     } else {
       const legacyAllowed={
-        'p-aca001':['flavor','complement'],'p-ref001':['sodaFlavor'],
+        'p-aca001':['flavor'],'p-ref001':['sodaFlavor'],
         'p-drk001':['flavor'],'p-drk004':['flavor'],'p-drk005':['flavor'],'p-drk006':['flavor'],
         'p-drk010':['beverage','iceFlavor'],'p-drk011':['beverage','iceFlavor'],
         'p-pet001':['size'],'p-pet002':['size','drink'],
@@ -73,7 +79,7 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
       if(required.some(key=>!selected[key]))optionErrors.push('product_options_required');
       if(['p-drk010','p-drk011'].includes(item.productId)&&selected.size&&selected.size!=='500ml')optionErrors.push('product_options_invalid');
       if(['p-pet001','p-pet002','p-pet006','p-pet007'].includes(item.productId)&&selected.size&&!['P','G'].includes(selected.size))optionErrors.push('product_options_invalid');
-      if(selected.flavor&&!['natural','morango','maracuja'].includes(selected.flavor))optionErrors.push('product_options_invalid');
+      if(selected.flavor&&!(item.productId==='p-aca001'?Object.hasOwn(batidinhaFlavors,selected.flavor):['natural','morango','maracuja'].includes(selected.flavor)))optionErrors.push('product_options_invalid');
       if(selected.sodaFlavor&&!['coca-cola','guarana','sprite'].includes(selected.sodaFlavor))optionErrors.push('product_options_invalid');
       if(selected.beverage&&!['casa','smirnoff','whisky','gin'].includes(selected.beverage))optionErrors.push('product_options_invalid');
       if(fulfillmentType==='entrega'&&['p-drk010','p-drk011'].includes(product.id)&&selected.beverage==='whisky')optionErrors.push('product_unavailable_for_fulfillment');
@@ -124,6 +130,15 @@ export async function priceOrderItems(client, requested, { lock = false, fulfill
     unitPrice = roundMoney(unitPrice);
     const canAddFlavoredIce = ['p-drk010', 'p-drk011'].includes(product.id);
     const options = { ...(item.options || {}) };
+    const labels = {};
+    for (const key of ['flavor','gift']) {
+      const selected = options[key];
+      if (typeof selected !== 'string') continue;
+      const configured = groups.find(group => group.key === key)?.options?.find(choice => choice.value === selected);
+      const label = configured?.label ?? (!groups.length && key === 'flavor' && product.id === 'p-aca001' ? batidinhaFlavors[selected] : null);
+      if (typeof label === 'string' && label.trim()) labels[key] = label.trim();
+    }
+    if (Object.keys(labels).length) options._labels = labels;
     if(groups.length){const effects=[];for(const group of groups){const selected=item.options?.[group.key],values=Array.isArray(selected)?selected:selected===undefined?[]:[selected];for(const value of values){const choice=group.options.find(entry=>entry.value===value);if(choice?.priceProductId&&choice.stockMode&&choice.stockMode!=='none'){const linked=priceProducts.get(choice.priceProductId);effects.push({productId:choice.priceProductId,mode:choice.stockMode,currentStock:linked?.current_stock??null});}}}if(effects.length)options._stockEffects=effects;}
     if(!groups.length){const components=stockComponents({productId:product.id,quantity:item.quantity,options});const effects=components.flatMap((component,index)=>component.productId!==product.id||index>0?[{productId:component.productId,mode:index===0?'replace':'add',currentStock:priceProducts.get(component.productId)?.current_stock??null}]:[]);if(effects.length)options._stockEffects=effects;}
     options.flavoredIce = canAddFlavoredIce && Boolean(item.flavoredIce ?? options.flavoredIce);

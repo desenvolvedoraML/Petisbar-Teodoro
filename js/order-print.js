@@ -89,6 +89,7 @@ const OrderPrinter = {
     // The server stores internal stock effects on the same object as kitchen choices.
     return Object.entries(options || {}).flatMap(([key, selection]) => {
       if (key.startsWith('_')) return [];
+      if (typeof options._labels?.[key] === 'string' && options._labels[key].trim()) return [options._labels[key]];
       return [selection].flat().flatMap(value => {
         if (key === 'flavoredIce' && value === true) return ['Gelo saborizado'];
         if (typeof value === 'number' && Number.isFinite(value)) return [String(value)];
