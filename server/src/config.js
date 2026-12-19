@@ -30,10 +30,8 @@ const schema = z.object({
   MAIL_FROM: z.string().email().default('petisbarteodoro@gmail.com'),
   GOOGLE_VISION_API_KEY: z.string().default(''),
   WHATSAPP_ENABLED: z.string().default('false').transform(value => value === 'true'),
-  WHATSAPP_GRAPH_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v25.0'),
-  WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),
-  WHATSAPP_ACCESS_TOKEN: z.string().default(''),
-  WHATSAPP_VERIFY_TOKEN: z.string().default(''),
+  WHATSAPP_FROM_NUMBER: z.string().regex(/^\+?\d{8,15}$/).default('+5521974956178'),
+  YCLOUD_API_KEY: z.string().default(''),
   MERCADOPAGO_ENABLED: z.string().default('false').transform(value => value === 'true'),
   MERCADOPAGO_ACCESS_TOKEN_FILE: z.string().default('/etc/petisbar/mercadopago-sandbox-token'),
   MERCADOPAGO_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
@@ -44,8 +42,8 @@ const schema = z.object({
   if (value.AI_ENABLED && !value.OPENAI_API_KEY) {
     context.addIssue({ code: 'custom', message: 'OPENAI_API_KEY é obrigatória quando AI_ENABLED=true' });
   }
-  if (value.WHATSAPP_ENABLED && (!value.WHATSAPP_PHONE_NUMBER_ID || !value.WHATSAPP_ACCESS_TOKEN || !value.WHATSAPP_VERIFY_TOKEN)) {
-    context.addIssue({ code: 'custom', message: 'Credenciais da Meta Cloud API são obrigatórias quando WHATSAPP_ENABLED=true' });
+  if (value.WHATSAPP_ENABLED && !value.YCLOUD_API_KEY) {
+    context.addIssue({ code: 'custom', message: 'YCLOUD_API_KEY é obrigatória quando WHATSAPP_ENABLED=true' });
   }
   if (value.MERCADOPAGO_ENABLED) {
     try {
