@@ -64,7 +64,13 @@
       <header><div><span class="store-eyebrow">Seu carrinho</span><h2 id="cart-title">Finalizar pedido</h2></div><button id="cart-close" class="icon-button" type="button" aria-label="Fechar">×</button></header>
       <div id="cart-items" class="cart-items"></div>
       <p id="cart-suggestion" class="cart-suggestion hidden">Para acompanhar, <button type="button">ver bebidas</button>.</p>
-      <p id="coupon-progress" class="coupon-progress hidden" role="status" aria-live="polite"></p>
+      <div id="coupon-progress" class="coupon-progress hidden">
+        <p id="coupon-progress-message" role="status" aria-live="polite"></p>
+        <div id="coupon-progress-track" class="coupon-progress-track" role="progressbar" aria-label="Progresso para ganhar o cupom PETIS10" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span id="coupon-progress-bar" class="coupon-progress-bar"></span>
+        </div>
+        <div class="coupon-progress-scale" aria-hidden="true"><span id="coupon-progress-current">R$ 0,00</span><span>R$ 69,90</span></div>
+      </div>
       <form id="checkout-form" class="checkout-form">
         <div class="checkout-grid"><label>Seu nome<input name="name" required minlength="2" autocomplete="name"></label><label>WhatsApp<input name="phone" required minlength="8" inputmode="tel" autocomplete="tel"></label></div>
         <fieldset><legend>Como deseja receber?</legend><div class="choice-row"><label><input type="radio" name="fulfillment" value="retirada" checked> Retirada</label><label><input type="radio" name="fulfillment" value="entrega"> Entrega</label></div></fieldset>

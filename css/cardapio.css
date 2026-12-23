@@ -98,3 +98,9 @@
 .coupon-banner-code{color:var(--gold-light);letter-spacing:.06em}
 .coupon-progress{margin:10px 0 0;padding:12px 14px;border:1px dashed rgba(212,173,79,.65);border-radius:12px;background:rgba(212,173,79,.08);color:#f7f4ec;font-size:14px;font-weight:600}
 .coupon-progress strong{color:var(--gold-light)}
+.coupon-progress p{margin:0}
+.coupon-progress-track{height:10px;margin-top:10px;overflow:hidden;border-radius:999px;background:rgba(247,244,236,.14)}
+.coupon-progress-bar{display:block;width:0;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--gold),var(--gold-light));transition:width .35s ease}
+.coupon-progress.is-complete{border-style:solid;background:rgba(212,173,79,.16)}
+.coupon-progress-scale{display:flex;justify-content:space-between;gap:12px;margin-top:6px;color:var(--muted);font-size:12px;font-weight:700}
+.coupon-progress-scale span:last-child{color:var(--gold-light)}
