@@ -63,14 +63,16 @@ export async function redeemableLoyaltyBalance(client, accountId) {
 }
 
 async function findCoupon(db, code, lock = false) {
-  const { rows } = await db.query(`SELECT id,code,discount_percent,discount_amount,max_discount,max_uses,first_order_only FROM coupons WHERE upper(code)=upper($1) AND active=true AND (starts_at IS NULL OR starts_at<=now()) AND (ends_at IS NULL OR ends_at>=now()) ${lock ? 'FOR UPDATE' : ''}`, [code]);
+  const { rows } = await db.query(`SELECT id,code,discount_percent,discount_amount,max_discount,max_uses,first_order_only,min_subtotal,repeatable,stack_with_promotions FROM coupons WHERE upper(code)=upper($1) AND active=true AND (starts_at IS NULL OR starts_at<=now()) AND (ends_at IS NULL OR ends_at>=now()) ${lock ? 'FOR UPDATE' : ''}`, [code]);
   return rows[0] || null;
 }
 
 async function couponEligibility(db, coupon, phone) {
   if(coupon.max_uses!=null){const count=await db.query('SELECT count(*)::int AS uses FROM coupon_redemptions WHERE coupon_id=$1',[coupon.id]);if(count.rows[0].uses>=coupon.max_uses)return 'coupon_limit_reached';}
-  const used = await db.query('SELECT 1 FROM coupon_redemptions WHERE coupon_id=$1 AND phone_normalized=$2', [coupon.id, phone]);
-  if (used.rowCount) return 'coupon_already_used';
+  if (!coupon.repeatable) {
+    const used = await db.query('SELECT 1 FROM coupon_redemptions WHERE coupon_id=$1 AND phone_normalized=$2', [coupon.id, phone]);
+    if (used.rowCount) return 'coupon_already_used';
+  }
   if (coupon.first_order_only) {
     const previous = await db.query("SELECT 1 FROM orders WHERE right(regexp_replace(coalesce(customer_phone,''),'\\D','','g'),11)=$1 AND source NOT LIKE '%(Teste)' LIMIT 1", [phone]);
     if (previous.rowCount) return 'first_order_only';
@@ -82,6 +84,13 @@ function discountFor(coupon, subtotal) {
   if(coupon.discount_amount!=null)return roundMoney(Math.min(subtotal,Number(coupon.discount_amount)));
   const percentage = roundMoney(subtotal * Number(coupon.discount_percent) / 100);
   return roundMoney(coupon.max_discount === null ? percentage : Math.min(percentage, Number(coupon.max_discount)));
+}
+
+function couponMinimumMet(coupon, subtotal) {
+  return coupon.min_subtotal == null || Number(subtotal) >= Number(coupon.min_subtotal);
+}
+function couponStackAllowed(coupon, priced) {
+  return coupon.stack_with_promotions === true || couponCanStack(priced);
 }
 
 export default async function publicOrderRoutes(app) {
@@ -162,9 +171,10 @@ export default async function publicOrderRoutes(app) {
     const reason=await couponEligibility(app.db,coupon,phone); if(reason)return reply.code(409).send({error:reason});
     const priced=await calculatePromotions(app.db,parsed.data.items,parsed.data.combos,{fulfillmentType:parsed.data.fulfillmentType}); if(priced.error)return reply.code(409).send({error:priced.error});
     if(!pricesMatch(parsed.data.items,priced))return reply.code(409).send({error:'catalog_changed'});
-    if(!couponCanStack(priced))return reply.code(409).send({error:'coupon_not_combinable'});
+    if(!couponMinimumMet(coupon,priced.subtotal))return reply.code(409).send({error:'coupon_minimum_not_met',minSubtotal:Number(coupon.min_subtotal)});
+    if(!couponStackAllowed(coupon,priced))return reply.code(409).send({error:'coupon_not_combinable'});
     const amount=discountFor(coupon,Math.max(0,priced.subtotal-priced.promotionDiscount));
-    return {data:{code:coupon.code,discount:amount,subtotalNormal:priced.subtotal,promotionDiscount:priced.promotionDiscount,description:`${Number(coupon.discount_percent)}% de desconto${coupon.max_discount?` (máximo R$ ${Number(coupon.max_discount).toFixed(2)})`:''}`, promotions:priced.promotions.map(p=>({code:p.code,name:p.name,discount:p.discount}))}};
+    return {data:{code:coupon.code,discount:amount,subtotalNormal:priced.subtotal,promotionDiscount:priced.promotionDiscount,description:`${Number(coupon.discount_percent)}% de desconto${coupon.min_subtotal!=null?` em pedidos a partir de R$ ${Number(coupon.min_subtotal).toFixed(2).replace('.',',')}`:''}${coupon.max_discount?` (máximo R$ ${Number(coupon.max_discount).toFixed(2).replace('.',',')})`:''}`, promotions:priced.promotions.map(p=>({code:p.code,name:p.name,discount:p.discount}))}};
   });
 
   const publicOrderHandler=privatePreview=>async (request,reply) => {
@@ -274,7 +284,7 @@ export default async function publicOrderRoutes(app) {
       if(priced.items.some(item=>['Drinks','Cervejas'].includes(item.category))&&!input.adultConfirmed){await client.query('ROLLBACK');return reply.code(400).send({error:'adult_confirmation_required'});}
       if(!stockAllowsOrder(priced.items,testStockMode)){await client.query('ROLLBACK');return reply.code(409).send({error:'insufficient_stock'});}
       let coupon=null,couponDiscount=0;
-      if(input.couponCode){if(!couponCanStack(priced)){await client.query('ROLLBACK');return reply.code(409).send({error:'coupon_not_combinable'});}coupon=await findCoupon(client,input.couponCode,!privatePreview);if(!coupon){await client.query('ROLLBACK');return reply.code(404).send({error:'coupon_not_found'});}const reason=await couponEligibility(client,coupon,phone);if(reason){await client.query('ROLLBACK');return reply.code(409).send({error:reason});}couponDiscount=discountFor(coupon,Math.max(0,priced.subtotal-priced.promotionDiscount));}
+      if(input.couponCode){coupon=await findCoupon(client,input.couponCode,!privatePreview);if(!coupon){await client.query('ROLLBACK');return reply.code(404).send({error:'coupon_not_found'});}const reason=await couponEligibility(client,coupon,phone);if(reason){await client.query('ROLLBACK');return reply.code(409).send({error:reason});}if(!couponMinimumMet(coupon,priced.subtotal)){await client.query('ROLLBACK');return reply.code(409).send({error:'coupon_minimum_not_met',minSubtotal:Number(coupon.min_subtotal)});}if(!couponStackAllowed(coupon,priced)){await client.query('ROLLBACK');return reply.code(409).send({error:'coupon_not_combinable'});}couponDiscount=discountFor(coupon,Math.max(0,priced.subtotal-priced.promotionDiscount));}
       const discountBeforeLoyalty=roundMoney(priced.promotionDiscount+couponDiscount);
       let loyaltyDiscount=0;
       if(!privatePreview && input.useLoyalty && request.customer?.id){
