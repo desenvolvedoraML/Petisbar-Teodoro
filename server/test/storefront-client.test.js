@@ -10,7 +10,8 @@ function loadClient() {
   const fields = new Map(['city','street','district'].map(name => [name, { value: '', dataset: {} }]));
   const element = id => {
     if (!elements.has(id)) elements.set(id, {
-      textContent: '', innerHTML: '',
+      textContent: '', innerHTML: '', style: {}, dataset: {}, attributes: {},
+      setAttribute(name, value) { this.attributes[name] = String(value); },
       classList: (()=>{const classes=new Set();return {add:name=>classes.add(name),remove:name=>classes.delete(name),contains:name=>classes.has(name),toggle(name,force){if(force===false)classes.delete(name);else classes.add(name)}}})(),
       querySelector: selector => element(id+':'+selector),
       scrollIntoView() {}, removeAttribute(name) { delete this[name]; },
@@ -695,14 +696,20 @@ test('combo: batatas primeiro, batidinhas depois, sem complementos nem percentua
   assert.doesNotMatch(refriHtml, /R\$/);
 });
 
-test('cupom PETIS10 visível no topo e aviso na sacola de quanto falta', () => {
+test('cupom PETIS10 visível no topo e barra na sacola de quanto falta', () => {
   const { client, element } = loadClient();
   const html = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'cardapio.html'), 'utf8');
   assert.match(html, /10% OFF em pedidos a partir de R\$ 69,90/);
   assert.match(html, /PETIS10/);
   assert.ok(html.indexOf('coupon-banner') < html.indexOf('prelaunch-banner'));
   assert.match(html, /id="coupon-progress"/);
+  assert.match(html, /id="coupon-progress-bar"/);
+  assert.match(html, /role="progressbar"/);
   assert.equal(client.couponProgressMessage(0), '');
+  assert.equal(client.couponProgressPercent(0), 0);
+  assert.equal(client.couponProgressPercent(34.9), 49.9);
+  assert.equal(client.couponProgressPercent(69.9), 100);
+  assert.equal(client.couponProgressPercent(120), 100);
   assert.match(client.couponProgressMessage(52), /Faltam R\$\s?17,90 pra ganhar 10% OFF com o cupom PETIS10/);
   assert.match(client.couponProgressMessage(69.89), /Faltam R\$\s?0,01/);
   assert.match(client.couponProgressMessage(69.9), /aplique o cupom PETIS10 e ganhe 10% OFF/);
@@ -713,11 +720,19 @@ test('cupom PETIS10 visível no topo e aviso na sacola de quanto falta', () => {
   client.coupon = null;
   client.quote = { subtotalNormal: 52, promotionDiscount: 0 };
   client.renderCouponProgress();
-  assert.match(element('coupon-progress').textContent, /Faltam R\$\s?17,90/);
+  assert.match(element('coupon-progress-message').textContent, /Faltam R\$\s?17,90/);
   assert.equal(element('coupon-progress').classList.contains('hidden'), false);
+  assert.equal(element('coupon-progress').classList.contains('is-complete'), false);
+  assert.equal(element('coupon-progress-bar').style.width, '74.4%');
+  assert.equal(element('coupon-progress-track').attributes['aria-valuenow'], '74');
+  assert.match(element('coupon-progress-current').textContent, /R\$\s?52,00/);
   client.quote = { subtotalNormal: 81.51, promotionDiscount: 4.29 };
   element('coupon-code').value = '';
   client.renderCouponProgress();
-  assert.match(element('coupon-progress').textContent, /ganhe 10% OFF/);
+  assert.match(element('coupon-progress-message').textContent, /ganhe 10% OFF/);
+  assert.equal(element('coupon-progress-bar').style.width, '100%');
+  assert.equal(element('coupon-progress-track').attributes['aria-valuenow'], '100');
+  assert.equal(element('coupon-progress').classList.contains('is-complete'), true);
+  assert.match(element('coupon-progress-current').textContent, /R\$\s?69,90/);
   assert.equal(element('coupon-code').value, 'PETIS10');
 });

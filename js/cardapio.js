@@ -17,11 +17,26 @@ const Cardapio = {
     if(value>=this.couponMinimum)return `Você atingiu ${this.money(this.couponMinimum)}: aplique o cupom ${this.couponCodeVisible} e ganhe 10% OFF.`;
     return `Faltam ${this.money(Math.round((this.couponMinimum-value)*100)/100)} pra ganhar 10% OFF com o cupom ${this.couponCodeVisible} (a partir de ${this.money(this.couponMinimum)}).`;
   },
+  couponProgressPercent(subtotal){
+    const value=Math.round((Number(subtotal)||0)*100)/100;
+    if(!(value>0))return 0;
+    if(this.coupon?.code===this.couponCodeVisible||value>=this.couponMinimum)return 100;
+    return Math.min(100,Math.round((value/this.couponMinimum)*1000)/10);
+  },
   renderCouponProgress(){
     const element=document.getElementById('coupon-progress');if(!element)return;
     const subtotal=this.quote?.subtotalNormal??this.subtotal();
     const message=this.apiActive?this.couponProgressMessage(subtotal):'';
-    element.textContent=message;
+    const percent=this.couponProgressPercent(subtotal);
+    const messageElement=document.getElementById('coupon-progress-message');
+    if(messageElement)messageElement.textContent=message;else element.textContent=message;
+    const bar=document.getElementById('coupon-progress-bar');
+    if(bar){bar.style=bar.style||{};bar.style.width=`${percent}%`}
+    const track=document.getElementById('coupon-progress-track');
+    if(track&&track.setAttribute)track.setAttribute('aria-valuenow',String(Math.round(percent)));
+    const current=document.getElementById('coupon-progress-current');
+    if(current)current.textContent=this.money(Math.min(Math.max(Number(subtotal)||0,0),this.couponMinimum));
+    element.classList.toggle('is-complete',percent>=100);
     element.classList.toggle('hidden',!message);
     if(message&&Number(subtotal)>=this.couponMinimum&&this.coupon?.code!==this.couponCodeVisible){
       const input=document.getElementById('coupon-code');
