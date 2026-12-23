@@ -694,3 +694,30 @@ test('combo: batatas primeiro, batidinhas depois, sem complementos nem percentua
   assert.match(refriHtml, /Coca-Cola 350ml/);
   assert.doesNotMatch(refriHtml, /R\$/);
 });
+
+test('cupom PETIS10 visível no topo e aviso na sacola de quanto falta', () => {
+  const { client, element } = loadClient();
+  const html = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'cardapio.html'), 'utf8');
+  assert.match(html, /10% OFF em pedidos a partir de R\$ 69,90/);
+  assert.match(html, /PETIS10/);
+  assert.ok(html.indexOf('coupon-banner') < html.indexOf('prelaunch-banner'));
+  assert.match(html, /id="coupon-progress"/);
+  assert.equal(client.couponProgressMessage(0), '');
+  assert.match(client.couponProgressMessage(52), /Faltam R\$\s?17,90 pra ganhar 10% OFF com o cupom PETIS10/);
+  assert.match(client.couponProgressMessage(69.89), /Faltam R\$\s?0,01/);
+  assert.match(client.couponProgressMessage(69.9), /aplique o cupom PETIS10 e ganhe 10% OFF/);
+  client.coupon = { code: 'PETIS10', discount: 8.15 };
+  assert.match(client.couponProgressMessage(81.51), /Cupom PETIS10 aplicado/);
+  assert.match(client.couponError('coupon_minimum_not_met'), /a partir de R\$ 69,90/);
+  client.apiActive = true;
+  client.coupon = null;
+  client.quote = { subtotalNormal: 52, promotionDiscount: 0 };
+  client.renderCouponProgress();
+  assert.match(element('coupon-progress').textContent, /Faltam R\$\s?17,90/);
+  assert.equal(element('coupon-progress').classList.contains('hidden'), false);
+  client.quote = { subtotalNormal: 81.51, promotionDiscount: 4.29 };
+  element('coupon-code').value = '';
+  client.renderCouponProgress();
+  assert.match(element('coupon-progress').textContent, /ganhe 10% OFF/);
+  assert.equal(element('coupon-code').value, 'PETIS10');
+});
