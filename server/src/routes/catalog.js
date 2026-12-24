@@ -1,3 +1,4 @@
+import { ingredientNutrition, recipeNutrition, selectionSchema, previewNutrition } from '../domain/nutrition.js';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { config } from '../config.js';
@@ -50,6 +51,7 @@ const productSchema = z.object({
 });
 
 const ingredientSchema = z.object({
+  nutrition: ingredientNutrition,
   id: z.string().min(1).max(100),
   sku: z.string().max(50).nullable().optional(),
   nome: z.string().min(1).max(200),
@@ -66,6 +68,7 @@ const ingredientSchema = z.object({
 });
 
 const technicalSheetSchema = z.object({
+  nutrition: recipeNutrition,
   id: z.string().min(1).max(100).optional(),
   rendimento: z.number().positive().default(1),
   modoPreparo: z.string().max(10000).optional(),
@@ -81,6 +84,7 @@ function sheetRows(rows) {
   return rows.map(row => ({
     id: row.id,
     productId: row.product_id,
+    nutrition: row.nutrition,
     rendimento: Number(row.yield),
     modoPreparo: row.preparation_method,
     updatedAt: row.updated_at,
@@ -215,6 +219,12 @@ export default async function catalogRoutes(app) {
     } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
   });
 
+  app.post('/nutrition/preview', { preHandler: requirePermission('catalog.read') }, async (request, reply) => {
+    const parsed = selectionSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'validation_error' });
+    return { data: await previewNutrition(app.db, parsed.data.lines) };
+  });
+
   app.get('/ingredients', { preHandler: requirePermission('stock.read') }, async () => {
     const { rows } = await app.db.query(`
       SELECT *, GREATEST(minimum_stock, average_daily_use * lead_time_days) AS reorder_point
@@ -229,9 +239,9 @@ export default async function catalogRoutes(app) {
     const i = parsed.data;
     const { rows } = await app.db.query(`
       INSERT INTO ingredients (id, sku, name, category, unit, current_stock, minimum_stock, average_daily_use,
-        lead_time_days, package_quantity, unit_cost, supplier_name, active)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-      ON CONFLICT (id) DO UPDATE SET sku=EXCLUDED.sku, name=EXCLUDED.name, category=EXCLUDED.category,
+        lead_time_days, package_quantity, unit_cost, supplier_name, active, nutrition)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+      ON CONFLICT (id) DO UPDATE SET nutrition=COALESCE(EXCLUDED.nutrition,ingredients.nutrition), sku=EXCLUDED.sku, name=EXCLUDED.name, category=EXCLUDED.category,
         unit=EXCLUDED.unit, current_stock=EXCLUDED.current_stock, minimum_stock=EXCLUDED.minimum_stock,
         average_daily_use=EXCLUDED.average_daily_use, lead_time_days=EXCLUDED.lead_time_days,
         package_quantity=EXCLUDED.package_quantity, unit_cost=EXCLUDED.unit_cost,
@@ -240,7 +250,7 @@ export default async function catalogRoutes(app) {
     `, [
       i.id, i.sku || null, i.nome, i.categoria, i.unidade, i.estoqueAtual, i.estoqueMinimo,
       i.consumoMedioDiario, i.prazoReposicaoDias, i.quantidadePacote, i.custoUnitario,
-      i.fornecedor, i.ativo,
+      i.fornecedor, i.ativo, i.nutrition,
     ]);
     return reply.code(201).send({ data: rows[0] });
   });
@@ -258,7 +268,7 @@ export default async function catalogRoutes(app) {
 
   app.get('/technical-sheets', { preHandler: requirePermission('catalog.read') }, async () => {
     const { rows } = await app.db.query(`
-      SELECT ts.id, ts.product_id, ts.yield, ts.preparation_method, ts.updated_at,
+      SELECT ts.id, ts.product_id, ts.yield, ts.nutrition, ts.preparation_method, ts.updated_at,
         COALESCE(json_agg(json_build_object(
           'ingredientId', tsi.ingredient_id,
           'preparationId', tsi.preparation_id,
@@ -318,12 +328,12 @@ export default async function catalogRoutes(app) {
 
       const sheetId = parsed.data.id || `ts-${productId}`;
       const sheet = await client.query(`
-        INSERT INTO technical_sheets (id, product_id, yield, preparation_method, updated_at)
-        VALUES ($1,$2,$3,COALESCE($4::text,''),now())
-        ON CONFLICT (product_id) DO UPDATE SET yield=EXCLUDED.yield,
+        INSERT INTO technical_sheets (id, product_id, yield, preparation_method, updated_at, nutrition)
+        VALUES ($1,$2,$3,COALESCE($4::text,''),now(),$5)
+        ON CONFLICT (product_id) DO UPDATE SET yield=EXCLUDED.yield, nutrition=COALESCE(EXCLUDED.nutrition,technical_sheets.nutrition),
           preparation_method=COALESCE($4::text,technical_sheets.preparation_method), updated_at=now()
         RETURNING id
-      `, [sheetId, productId, parsed.data.rendimento, parsed.data.modoPreparo]);
+      `, [sheetId, productId, parsed.data.rendimento, parsed.data.modoPreparo, parsed.data.nutrition]);
 
       await client.query('DELETE FROM technical_sheet_items WHERE sheet_id=$1', [sheet.rows[0].id]);
       for (const item of parsed.data.itens) {
@@ -334,7 +344,7 @@ export default async function catalogRoutes(app) {
       }
 
       const { rows } = await client.query(`
-        SELECT ts.id, ts.product_id, ts.yield, ts.preparation_method, ts.updated_at,
+        SELECT ts.id, ts.product_id, ts.yield, ts.nutrition, ts.preparation_method, ts.updated_at,
           COALESCE(json_agg(json_build_object(
             'ingredientId', tsi.ingredient_id,
             'preparationId', tsi.preparation_id,

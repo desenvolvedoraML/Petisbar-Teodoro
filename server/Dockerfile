@@ -10,6 +10,7 @@ RUN addgroup -S petisbar && adduser -S petisbar -G petisbar
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY server/package*.json ./
 COPY server/src ./src
+COPY js/nutrition.js /js/nutrition.js
 COPY server/scripts ./scripts
 COPY database /database
 COPY cardapio.html /cardapio.html

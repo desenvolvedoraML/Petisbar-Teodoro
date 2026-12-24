@@ -102,6 +102,24 @@ test('homologação real de API e PostgreSQL isolado',{skip:!enabled},async t=>{
       assert.equal(Number((await q('SELECT current_stock FROM ingredients WHERE id=$1',[ingredient])).rows[0].current_stock),1.5);
       await call('POST','/stock/movements',{tipo:'saida',ingredienteId:ingredient,quantidade:2,unidade:'kg',data:'2026-10-22'},true,409);
     });
+    await t.test('nutrição autenticada preserva custo, saldo e perfis em atualizações legadas',async()=>{
+      const profile={base:'g',status:'complete',kcal:120,protein:10,carbs:20,fat:0,source:'TACO',reference:'teste',state:'cru',date:'2026-01-02'};
+      const input={id:ingredient,nome:tag,categoria:'Teste',unidade:'kg',estoqueAtual:1.5,estoqueMinimo:0,custoUnitario:10};
+      const lines=[{productId:product,quantity:2}];
+      await call('POST','/nutrition/preview',{lines},false,401);
+      assert.equal((await call('POST','/nutrition/preview',{lines})).data.total,null);
+      await call('POST','/ingredients',{...input,nutrition:{...profile,kcal:-1}},true,400);
+      await call('POST','/ingredients',{...input,nutrition:profile},true,201);
+      await call('POST','/ingredients',input,true,201);
+      const sheet={rendimento:1,itens:[{ingredienteId:ingredient,quantidade:100,unidade:'g'}]};
+      const nutrition={unit:'g',output:90,portions:2};
+      await call('PUT',`/technical-sheets/${product}`,{...sheet,nutrition});
+      assert.deepEqual((await call('PUT',`/technical-sheets/${product}`,sheet)).data.nutrition,nutrition);
+      assert.deepEqual((await call('POST','/nutrition/preview',{lines})).data.total,{kcal:120,protein:10,carbs:20,fat:0});
+      const row=(await q('SELECT current_stock,unit_cost FROM ingredients WHERE id=$1',[ingredient])).rows[0];
+      assert.equal(Number(row.current_stock),1.5);
+      assert.equal(Number(row.unit_cost),10);
+    });
     await t.test('movimentação repetida após perda de resposta altera o saldo uma única vez',async()=>{
       const item=ingredient+'-retry';
       await call('POST','/ingredients',{id:item,nome:tag+' retry',categoria:'Teste',unidade:'kg',estoqueAtual:3,estoqueMinimo:0,custoUnitario:10},true,201);
